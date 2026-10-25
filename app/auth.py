@@ -1,0 +1,54 @@
+import hashlib
+import hmac
+from collections.abc import Callable
+
+from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.errors import APIError
+from app.config import settings
+from app.models import DeveloperConfig, User
+
+
+bearer = HTTPBearer(auto_error=False)
+
+
+def hash_token(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def current_user(
+    request: Request,
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    db: Session = Depends(get_db),
+) -> User:
+    if credentials is None or credentials.scheme.lower() != "bearer":
+        raise APIError(401, "AUTHENTICATION_REQUIRED", "Authentication is required")
+    supplied_hash = hash_token(credentials.credentials)
+    user = db.scalar(
+        select(User)
+        .join(DeveloperConfig, User.developer_id == DeveloperConfig.id)
+        .where(
+            User.token_hash == supplied_hash,
+            DeveloperConfig.slug == settings.tenant_slug,
+        )
+    )
+    if user is None or not hmac.compare_digest(user.token_hash, supplied_hash):
+        raise APIError(401, "INVALID_CREDENTIALS", "Credentials are invalid")
+    if user.status != "ACTIVE":
+        raise APIError(403, "ACCOUNT_INACTIVE", "Account access is inactive")
+    request.state.user = user
+    return user
+
+
+def require_roles(*allowed: str) -> Callable:
+    def dependency(user: User = Depends(current_user)) -> User:
+        if not {role.name for role in user.roles}.intersection(allowed):
+            raise APIError(403, "FORBIDDEN", "You do not have permission for this action")
+        return user
+
+    return dependency
+

@@ -1,0 +1,138 @@
+import re
+import uuid
+from math import ceil
+
+from fastapi import Depends, FastAPI, Query, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from sqlalchemy import func, select, text
+from sqlalchemy.orm import Session
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from app.auth import current_user, require_roles
+from app.config import settings
+from app.database import get_db
+from app.errors import APIError
+from app.models import User
+
+
+REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,80}$")
+
+app = FastAPI(title="Breakpoint Property Desk API", version="1.0.0")
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
+
+
+def request_id(request: Request) -> str:
+    return request.state.request_id
+
+
+def user_view(user: User) -> dict:
+    return {
+        "id": str(user.id),
+        "email": user.email,
+        "displayName": user.display_name,
+        "status": user.status,
+        "tenantSlug": user.developer.slug,
+        "roles": sorted(role.name for role in user.roles),
+        "createdAt": user.created_at.isoformat(),
+    }
+
+
+@app.middleware("http")
+async def secure_request_context(request: Request, call_next):
+    supplied = request.headers.get("X-Request-ID", "")
+    request.state.request_id = supplied if REQUEST_ID_PATTERN.fullmatch(supplied) else str(uuid.uuid4())
+    response = await call_next(request)
+    response.headers["X-Request-ID"] = request.state.request_id
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.exception_handler(APIError)
+async def api_error_handler(request: Request, exc: APIError):
+    body = {
+        "error": {
+            "code": exc.code,
+            "message": exc.message,
+            "requestId": request_id(request),
+        }
+    }
+    if exc.details is not None:
+        body["error"]["details"] = exc.details
+    headers = {"WWW-Authenticate": "Bearer"} if exc.status_code == 401 else None
+    return JSONResponse(body, status_code=exc.status_code, headers=headers)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request: Request, exc: RequestValidationError):
+    details = [
+        {"location": list(error["loc"]), "message": error["msg"], "type": error["type"]}
+        for error in exc.errors()
+    ]
+    return JSONResponse(
+        {
+            "error": {
+                "code": "VALIDATION_ERROR",
+                "message": "Request validation failed",
+                "requestId": request_id(request),
+                "details": details,
+            }
+        },
+        status_code=422,
+    )
+
+
+@app.get("/api/v1/health", include_in_schema=False)
+def liveness(request: Request):
+    return {"data": {"status": "ok"}, "requestId": request_id(request)}
+
+
+@app.get("/api/v1/health/readiness")
+def readiness(
+    request: Request,
+    _: User = Depends(require_roles("DEVELOPER_ADMIN")),
+    db: Session = Depends(get_db),
+):
+    db.execute(text("SELECT 1"))
+    return {
+        "data": {"status": "ready", "database": "ok"},
+        "requestId": request_id(request),
+    }
+
+
+@app.get("/api/v1/me")
+def me(request: Request, user: User = Depends(current_user)):
+    return {"data": user_view(user), "requestId": request_id(request)}
+
+
+@app.get("/api/v1/team")
+def list_team(
+    request: Request,
+    page: int = Query(default=1, ge=1),
+    page_size: int = Query(default=20, alias="pageSize", ge=1, le=100),
+    user: User = Depends(require_roles("DEVELOPER_ADMIN")),
+    db: Session = Depends(get_db),
+):
+    tenant_filter = User.developer_id == user.developer_id
+    total = db.scalar(select(func.count()).select_from(User).where(tenant_filter)) or 0
+    members = db.scalars(
+        select(User)
+        .where(tenant_filter)
+        .order_by(User.created_at, User.id)
+        .offset((page - 1) * page_size)
+        .limit(page_size)
+    ).unique().all()
+    return {
+        "data": [user_view(member) for member in members],
+        "pagination": {
+            "page": page,
+            "pageSize": page_size,
+            "totalItems": total,
+            "totalPages": ceil(total / page_size) if total else 0,
+        },
+        "requestId": request_id(request),
+    }
+
