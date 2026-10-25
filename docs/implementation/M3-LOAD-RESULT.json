@@ -1,0 +1,23 @@
+{
+  "crossConversationLeaks": 0,
+  "customers": 200,
+  "duplicateBusinessReplies": 0,
+  "elapsedSeconds": 4.134,
+  "errors": [],
+  "latencyMs": {
+    "p50": 257.485,
+    "p95": 324.422,
+    "p99": 362.545
+  },
+  "missedReplies": 0,
+  "offeredEvents": 400,
+  "replayChecks": 5,
+  "replayFailures": 0,
+  "runId": "e24d8181ed09",
+  "successRate": 1.0,
+  "successfulEvents": 400,
+  "throughputPerSecond": 96.764,
+  "turnsPerCustomer": 2,
+  "uniqueConversations": 200,
+  "workers": 25
+}

@@ -94,6 +94,7 @@ def run_scenario(
     latencies = [record["latencyMs"] for record in records]
     offered = len(records)
     return {
+        "runId": run_id,
         "customers": customers,
         "turnsPerCustomer": turns,
         "workers": workers,

@@ -27,6 +27,7 @@ def test_scenario_reports_success_replays_and_isolation():
     report = run_scenario(fake_send, customers=4, turns=2, workers=2, replay_checks=2)
 
     assert report["offeredEvents"] == 8
+    assert report["runId"] == "test"
     assert report["successfulEvents"] == 8
     assert report["successRate"] == 1.0
     assert report["uniqueConversations"] == 4
