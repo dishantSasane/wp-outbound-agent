@@ -17,6 +17,8 @@ class Settings(BaseSettings):
     development_advisor_token: str | None = None
     allowed_hosts: list[str] = ["localhost", "127.0.0.1", "testserver"]
     simulator_messages_per_minute: int = Field(default=30, ge=1, le=300)
+    storage_root: str = ".local/private-objects"
+    maximum_document_bytes: int = Field(default=20 * 1024 * 1024, ge=1024)
 
     @model_validator(mode="after")
     def reject_development_token_in_production(self):
