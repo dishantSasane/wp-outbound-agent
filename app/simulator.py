@@ -43,6 +43,8 @@ def send_simulator_message(
     except ValueError as exc:
         if str(exc) == "IDEMPOTENCY_PAYLOAD_MISMATCH":
             raise APIError(422, "IDEMPOTENCY_KEY_REUSED", "Idempotency key was reused with different content") from exc
+        if str(exc) == "IDEMPOTENCY_IN_PROGRESS":
+            raise APIError(409, "IDEMPOTENCY_IN_PROGRESS", "The original request is still processing") from exc
         raise
     return JSONResponse(
         {"data": payload, "requestId": request.state.request_id},

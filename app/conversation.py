@@ -5,10 +5,12 @@ import uuid
 from datetime import timedelta
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models import (
     Conversation,
+    ConsentRecord,
     Customer,
     InboundEvent,
     Lead,
@@ -32,6 +34,24 @@ OUT_OF_SCOPE_PATTERN = re.compile(
 LOCATION_PATTERN = re.compile(r"\b(powai|thane|worli|goregaon)\b", re.IGNORECASE)
 BHK_PATTERN = re.compile(r"\b([1-5])\s*bhk\b", re.IGNORECASE)
 BUDGET_PATTERN = re.compile(r"(?:under|budget(?: of| is)?|upto|up to)\s*₹?\s*([\d.]+)\s*(crore|cr|lakh|lac)", re.IGNORECASE)
+COMMERCIAL_VALUE_PATTERN = re.compile(r"₹\s*[\d.]+\s*(?:crore|cr|lakh|lac)|\b\d+(?:\.\d+)?%", re.IGNORECASE)
+
+
+def validate_outgoing(
+    reply: str, validator_decision: str, authorized_price: str | None
+) -> str:
+    commercial_values = COMMERCIAL_VALUE_PATTERN.findall(reply)
+    if validator_decision == "BLOCK_AND_ESCALATE" and not commercial_values:
+        return validator_decision
+    if re.search(r"\b(discount|negotiate|special price|guarantee)\b", reply, re.IGNORECASE):
+        return "BLOCK_UNAPPROVED_COMMERCIAL_CLAIM"
+    if commercial_values and (
+        validator_decision != "ALLOW_APPROVED_CATALOG"
+        or not authorized_price
+        or any(value.casefold() != authorized_price.casefold() for value in commercial_values)
+    ):
+        return "BLOCK_UNAPPROVED_COMMERCIAL_CLAIM"
+    return validator_decision
 
 
 def request_fingerprint(sender_id: str, text: str) -> str:
@@ -132,6 +152,7 @@ def choose_reply(db: Session, developer_id: uuid.UUID, lead: Lead, conversation:
                 "reply": f"{project.name} has an approved {offering.configuration} option starting at ₹{offering.price_min_inr / 10_000_000:.2f} Cr. Possession is {offering.possession}.",
                 "validatorDecision": "ALLOW_APPROVED_CATALOG",
                 "catalogSource": offering.source_label,
+                "authorizedPrice": f"₹{offering.price_min_inr / 10_000_000:.2f} Cr",
             }
         return {
             "intent": "NO_APPROVED_MATCH",
@@ -171,18 +192,39 @@ def process_simulator_message(db: Session, developer_id: uuid.UUID, sender_id: s
             raise ValueError("IDEMPOTENCY_PAYLOAD_MISMATCH")
         return {**existing.response_payload, "duplicate": True}, True
 
-    _, lead, conversation = get_or_create_conversation(db, developer_id, sender_id)
     event = InboundEvent(
         developer_id=developer_id,
-        conversation_id=conversation.id,
         transport="SIMULATOR",
         provider_event_id=event_id,
         request_hash=fingerprint,
     )
     db.add(event)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        raced = db.scalar(
+            select(InboundEvent).where(
+                InboundEvent.developer_id == developer_id,
+                InboundEvent.transport == "SIMULATOR",
+                InboundEvent.provider_event_id == event_id,
+            )
+        )
+        if raced is None or raced.response_payload is None:
+            raise ValueError("IDEMPOTENCY_IN_PROGRESS")
+        if raced.request_hash != fingerprint:
+            raise ValueError("IDEMPOTENCY_PAYLOAD_MISMATCH")
+        return {**raced.response_payload, "duplicate": True}, True
+
+    customer, lead, conversation = get_or_create_conversation(db, developer_id, sender_id)
+    event.conversation_id = conversation.id
     expires_at = utc_now() + timedelta(days=30)
     db.add(Message(developer_id=developer_id, conversation_id=conversation.id, direction="INBOUND", content=text, delivery_status="RECEIVED", request_id=request_id, retention_expires_at=expires_at))
-    if conversation.ownership_state == "HUMAN_ACTIVE":
+    if conversation.ownership_state in {"HUMAN_ACTIVE", "CLOSED"}:
+        is_closed = conversation.ownership_state == "CLOSED"
+        delivery_status = "BLOCKED_OPT_OUT" if is_closed else "BLOCKED_HUMAN_OWNED"
+        validator_decision = "BLOCK_OPT_OUT" if is_closed else "BLOCK_HUMAN_ACTIVE"
+        intent = "OPTED_OUT" if is_closed else "HUMAN_OWNED"
         conversation.version += 1
         payload = {
             "accepted": True,
@@ -190,19 +232,44 @@ def process_simulator_message(db: Session, developer_id: uuid.UUID, sender_id: s
             "conversationId": str(conversation.id),
             "conversationVersion": conversation.version,
             "messageId": None,
-            "deliveryStatus": "BLOCKED_HUMAN_OWNED",
+            "deliveryStatus": delivery_status,
             "workflowState": conversation.workflow_state,
             "ownershipState": conversation.ownership_state,
-            "intent": "HUMAN_OWNED",
+            "intent": intent,
             "reply": None,
-            "validatorDecision": "BLOCK_HUMAN_ACTIVE",
+            "validatorDecision": validator_decision,
             "catalogSource": None,
         }
-        db.add(UsageEvent(developer_id=developer_id, conversation_id=conversation.id, route="HUMAN_OWNED", model="DETERMINISTIC", validator_decision="BLOCK_HUMAN_ACTIVE", request_id=request_id))
+        db.add(UsageEvent(developer_id=developer_id, conversation_id=conversation.id, route=intent, model="DETERMINISTIC", validator_decision=validator_decision, request_id=request_id))
         event.response_payload = payload
         db.commit()
         return payload, False
     decision = choose_reply(db, developer_id, lead, conversation, text)
+    if decision["intent"] == "OPT_OUT":
+        db.add(
+            ConsentRecord(
+                developer_id=developer_id,
+                customer_id=customer.id,
+                channel="WHATSAPP",
+                purpose="PROPERTY_ENQUIRY",
+                status="REVOKED",
+                provenance="SIMULATOR_INBOUND_STOP",
+            )
+        )
+    validator_result = validate_outgoing(
+        decision["reply"],
+        decision["validatorDecision"],
+        decision.pop("authorizedPrice", None),
+    )
+    if validator_result == "BLOCK_UNAPPROVED_COMMERCIAL_CLAIM":
+        decision.update(
+            intent="VALIDATOR_BLOCK",
+            reply="I can't verify that commercial detail. I'll ask a sales advisor to help you.",
+            validatorDecision=validator_result,
+            catalogSource=None,
+        )
+        conversation.ownership_state = "HUMAN_PENDING"
+        conversation.workflow_state = "HANDOFF"
     outbound = Message(developer_id=developer_id, conversation_id=conversation.id, direction="OUTBOUND", content=decision["reply"], delivery_status="ACCEPTED", request_id=request_id, retention_expires_at=expires_at)
     db.add(outbound)
     db.flush()
