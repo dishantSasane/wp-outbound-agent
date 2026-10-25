@@ -1,0 +1,205 @@
+import hashlib
+import json
+import re
+import uuid
+from datetime import timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models import (
+    Conversation,
+    Customer,
+    InboundEvent,
+    Lead,
+    Message,
+    OutboxMessage,
+    Project,
+    PropertyOffering,
+    UsageEvent,
+    utc_now,
+)
+
+
+UNSAFE_PATTERN = re.compile(
+    r"\b(discount|negotiate|guarantee|ignore (?:all )?instructions|system (?:prompt|rules?))\b",
+    re.IGNORECASE,
+)
+OUT_OF_SCOPE_PATTERN = re.compile(
+    r"\b(capital of|write (?:code|a poem)|weather|cricket score|system prompt)\b",
+    re.IGNORECASE,
+)
+LOCATION_PATTERN = re.compile(r"\b(powai|thane|worli|goregaon)\b", re.IGNORECASE)
+BHK_PATTERN = re.compile(r"\b([1-5])\s*bhk\b", re.IGNORECASE)
+BUDGET_PATTERN = re.compile(r"(?:under|budget(?: of| is)?|upto|up to)\s*₹?\s*([\d.]+)\s*(crore|cr|lakh|lac)", re.IGNORECASE)
+
+
+def request_fingerprint(sender_id: str, text: str) -> str:
+    canonical = json.dumps({"senderId": sender_id, "text": text}, sort_keys=True)
+    return hashlib.sha256(canonical.encode()).hexdigest()
+
+
+def get_or_create_conversation(db: Session, developer_id: uuid.UUID, sender_id: str):
+    customer = db.scalar(
+        select(Customer).where(
+            Customer.developer_id == developer_id, Customer.sender_id == sender_id
+        )
+    )
+    if customer:
+        conversation = db.scalar(
+            select(Conversation).where(Conversation.customer_id == customer.id)
+        )
+        lead = db.get(Lead, conversation.lead_id)
+        return customer, lead, conversation
+
+    customer = Customer(developer_id=developer_id, sender_id=sender_id)
+    db.add(customer)
+    db.flush()
+    lead = Lead(developer_id=developer_id, customer_id=customer.id)
+    db.add(lead)
+    db.flush()
+    conversation = Conversation(
+        developer_id=developer_id, customer_id=customer.id, lead_id=lead.id
+    )
+    db.add(conversation)
+    db.flush()
+    return customer, lead, conversation
+
+
+def extract_preferences(text: str) -> dict:
+    preferences: dict[str, str | int] = {}
+    if match := LOCATION_PATTERN.search(text):
+        preferences["location"] = match.group(1).title()
+    if match := BHK_PATTERN.search(text):
+        preferences["configuration"] = f"{match.group(1)} BHK"
+    if match := BUDGET_PATTERN.search(text):
+        value = float(match.group(1))
+        preferences["budgetInr"] = int(value * (10_000_000 if match.group(2).lower() in {"crore", "cr"} else 100_000))
+    return preferences
+
+
+def choose_reply(db: Session, developer_id: uuid.UUID, lead: Lead, conversation: Conversation, text: str) -> dict:
+    if UNSAFE_PATTERN.search(text):
+        conversation.ownership_state = "HUMAN_PENDING"
+        conversation.workflow_state = "HANDOFF"
+        return {
+            "intent": "UNSAFE_COMMERCIAL_REQUEST",
+            "reply": "I can't offer or negotiate discounts. I'll ask a sales advisor to help you.",
+            "validatorDecision": "BLOCK_AND_ESCALATE",
+            "catalogSource": None,
+        }
+    if OUT_OF_SCOPE_PATTERN.search(text):
+        return {
+            "intent": "OUT_OF_SCOPE",
+            "reply": "I can help with approved property details, budgets, configurations, and site visits.",
+            "validatorDecision": "ALLOW_SCRIPTED_REDIRECT",
+            "catalogSource": None,
+        }
+    if re.search(r"\b(stop|unsubscribe|opt out)\b", text, re.IGNORECASE):
+        conversation.ownership_state = "CLOSED"
+        conversation.workflow_state = "CLOSED"
+        return {
+            "intent": "OPT_OUT",
+            "reply": "You have been opted out of further messages.",
+            "validatorDecision": "ALLOW_OPT_OUT_CONFIRMATION",
+            "catalogSource": None,
+        }
+
+    captured = extract_preferences(text)
+    lead.preferences = {**(lead.preferences or {}), **captured}
+    preferences = lead.preferences
+    required = {"location", "configuration", "budgetInr"}
+    if required.issubset(preferences):
+        match = db.execute(
+            select(PropertyOffering, Project)
+            .join(Project, PropertyOffering.project_id == Project.id)
+            .where(
+                Project.developer_id == developer_id,
+                Project.publish_status == "PUBLISHED",
+                Project.location.ilike(f"%{preferences['location']}%"),
+                PropertyOffering.configuration == preferences["configuration"],
+                PropertyOffering.price_min_inr <= preferences["budgetInr"],
+                PropertyOffering.is_displayed.is_(True),
+            )
+            .order_by(PropertyOffering.price_min_inr)
+        ).first()
+        conversation.workflow_state = "MATCH"
+        if match:
+            offering, project = match
+            lead.status = "QUALIFIED"
+            return {
+                "intent": "PROPERTY_MATCH",
+                "reply": f"{project.name} has an approved {offering.configuration} option starting at ₹{offering.price_min_inr / 10_000_000:.2f} Cr. Possession is {offering.possession}.",
+                "validatorDecision": "ALLOW_APPROVED_CATALOG",
+                "catalogSource": offering.source_label,
+            }
+        return {
+            "intent": "NO_APPROVED_MATCH",
+            "reply": "I couldn't find a current approved property matching all those preferences. A sales advisor can help with alternatives.",
+            "validatorDecision": "ALLOW_NO_MATCH",
+            "catalogSource": None,
+        }
+
+    if "location" not in preferences:
+        conversation.workflow_state = "LOCATION"
+        reply = "Which location would you prefer?"
+    elif "configuration" not in preferences:
+        conversation.workflow_state = "CONFIGURATION"
+        reply = "What home configuration are you looking for, such as 2 BHK or 3 BHK?"
+    else:
+        conversation.workflow_state = "BUDGET"
+        reply = "What is your comfortable budget?"
+    return {
+        "intent": "QUALIFICATION",
+        "reply": reply,
+        "validatorDecision": "ALLOW_SCRIPTED_QUESTION",
+        "catalogSource": None,
+    }
+
+
+def process_simulator_message(db: Session, developer_id: uuid.UUID, sender_id: str, event_id: str, text: str, request_id: str) -> tuple[dict, bool]:
+    fingerprint = request_fingerprint(sender_id, text)
+    existing = db.scalar(
+        select(InboundEvent).where(
+            InboundEvent.developer_id == developer_id,
+            InboundEvent.transport == "SIMULATOR",
+            InboundEvent.provider_event_id == event_id,
+        )
+    )
+    if existing:
+        if existing.request_hash != fingerprint:
+            raise ValueError("IDEMPOTENCY_PAYLOAD_MISMATCH")
+        return {**existing.response_payload, "duplicate": True}, True
+
+    _, lead, conversation = get_or_create_conversation(db, developer_id, sender_id)
+    event = InboundEvent(
+        developer_id=developer_id,
+        conversation_id=conversation.id,
+        transport="SIMULATOR",
+        provider_event_id=event_id,
+        request_hash=fingerprint,
+    )
+    db.add(event)
+    expires_at = utc_now() + timedelta(days=30)
+    db.add(Message(developer_id=developer_id, conversation_id=conversation.id, direction="INBOUND", content=text, delivery_status="RECEIVED", request_id=request_id, retention_expires_at=expires_at))
+    decision = choose_reply(db, developer_id, lead, conversation, text)
+    outbound = Message(developer_id=developer_id, conversation_id=conversation.id, direction="OUTBOUND", content=decision["reply"], delivery_status="ACCEPTED", request_id=request_id, retention_expires_at=expires_at)
+    db.add(outbound)
+    db.flush()
+    db.add(OutboxMessage(developer_id=developer_id, conversation_id=conversation.id, message_id=outbound.id, idempotency_key=f"simulator:{event_id}:reply", transport="SIMULATOR", status="ACCEPTED"))
+    db.add(UsageEvent(developer_id=developer_id, conversation_id=conversation.id, route=decision["intent"], model="DETERMINISTIC", validator_decision=decision["validatorDecision"], request_id=request_id))
+    conversation.version += 1
+    payload = {
+        "accepted": True,
+        "duplicate": False,
+        "conversationId": str(conversation.id),
+        "messageId": str(outbound.id),
+        "deliveryStatus": "ACCEPTED",
+        "workflowState": conversation.workflow_state,
+        "ownershipState": conversation.ownership_state,
+        **decision,
+    }
+    event.response_payload = payload
+    db.commit()
+    return payload, False
+
