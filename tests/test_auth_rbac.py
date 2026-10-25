@@ -5,6 +5,27 @@ def test_me_rejects_missing_token(client):
     assert response.json()["error"]["code"] == "AUTHENTICATION_REQUIRED"
 
 
+def test_local_login_uses_http_only_cookie(client):
+    login = client.post(
+        "/api/v1/auth/development-login", json={"token": "test-admin-token"}
+    )
+
+    assert login.status_code == 200
+    cookie = login.headers["set-cookie"].lower()
+    assert "httponly" in cookie
+    assert "samesite=strict" in cookie
+    assert client.get("/api/v1/me").status_code == 200
+    assert client.post("/api/v1/auth/logout").status_code == 204
+
+
+def test_login_page_is_served_without_exposing_a_token(client):
+    response = client.get("/login.html")
+
+    assert response.status_code == 200
+    assert "Welcome back" in response.text
+    assert "test-admin-token" not in response.text
+
+
 def test_me_rejects_invalid_token_without_leaking_details(client):
     response = client.get(
         "/api/v1/me", headers={"Authorization": "Bearer definitely-invalid"}

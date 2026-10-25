@@ -25,9 +25,15 @@ def current_user(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
     db: Session = Depends(get_db),
 ) -> User:
-    if credentials is None or credentials.scheme.lower() != "bearer":
+    cookie_token = request.cookies.get("breakpoint_session")
+    supplied_token = (
+        credentials.credentials
+        if credentials is not None and credentials.scheme.lower() == "bearer"
+        else cookie_token
+    )
+    if not supplied_token:
         raise APIError(401, "AUTHENTICATION_REQUIRED", "Authentication is required")
-    supplied_hash = hash_token(credentials.credentials)
+    supplied_hash = hash_token(supplied_token)
     user = db.scalar(
         select(User)
         .join(DeveloperConfig, User.developer_id == DeveloperConfig.id)

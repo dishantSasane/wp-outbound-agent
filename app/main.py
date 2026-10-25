@@ -1,19 +1,22 @@
 import re
 import uuid
 from math import ceil
+from pathlib import Path
 
-from fastapi import Depends, FastAPI, Query, Request
+from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from app.auth import current_user, require_roles
+from app.auth import current_user, hash_token, require_roles
 from app.config import settings
 from app.database import get_db
 from app.errors import APIError
-from app.models import User
+from app.models import DeveloperConfig, User
 from app.inbox import router as inbox_router
 from app.simulator import router as simulator_router
 from app.documents import router as documents_router
@@ -42,6 +45,10 @@ def user_view(user: User) -> dict:
         "roles": sorted(role.name for role in user.roles),
         "createdAt": user.created_at.isoformat(),
     }
+
+
+class DevelopmentLogin(BaseModel):
+    token: str = Field(min_length=8, max_length=512)
 
 
 @app.middleware("http")
@@ -114,6 +121,43 @@ def me(request: Request, user: User = Depends(current_user)):
     return {"data": user_view(user), "requestId": request_id(request)}
 
 
+@app.post("/api/v1/auth/development-login", include_in_schema=False)
+def development_login(
+    payload: DevelopmentLogin,
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db),
+):
+    if settings.environment not in {"local", "test"}:
+        raise APIError(404, "NOT_FOUND", "Resource was not found")
+    user = db.scalar(
+        select(User).join(DeveloperConfig).where(
+            User.token_hash == hash_token(payload.token),
+            User.status == "ACTIVE",
+            DeveloperConfig.slug == settings.tenant_slug,
+        )
+    )
+    if user is None:
+        raise APIError(401, "INVALID_CREDENTIALS", "Credentials are invalid")
+    response.set_cookie(
+        "breakpoint_session",
+        payload.token,
+        httponly=True,
+        secure=False,
+        samesite="strict",
+        max_age=8 * 60 * 60,
+        path="/",
+    )
+    return {"data": user_view(user), "requestId": request_id(request)}
+
+
+@app.post("/api/v1/auth/logout", status_code=204)
+def logout(response: Response):
+    response.delete_cookie(
+        "breakpoint_session", path="/", httponly=True, samesite="strict"
+    )
+
+
 @app.get("/api/v1/team")
 def list_team(
     request: Request,
@@ -141,4 +185,8 @@ def list_team(
         },
         "requestId": request_id(request),
     }
+
+
+frontend_directory = Path(__file__).resolve().parent.parent / "dist"
+app.mount("/", StaticFiles(directory=frontend_directory, html=True), name="frontend")
 

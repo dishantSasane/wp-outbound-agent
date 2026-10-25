@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Sign in · Breakpoint Property Desk</title>
+  <link rel="stylesheet" href="./styles.css">
+  <style>
+    body{margin:0;background:#f4f7f9;color:#172534;font-family:Inter,system-ui,sans-serif}.login-shell{min-height:100vh;display:grid;grid-template-columns:minmax(320px,1fr) minmax(360px,520px)}.login-brand{background:#04070d;color:#fff;padding:72px;display:flex;flex-direction:column;justify-content:space-between}.login-brand .brand-mark{display:inline-grid;place-items:center;width:44px;height:44px;background:#a6daff;color:#04070d;font-size:26px}.login-brand h1{font-size:48px;line-height:1.08;max-width:620px}.login-brand p{color:#aeb9c4;max-width:520px;line-height:1.8}.login-panel{display:grid;place-items:center;padding:36px}.login-card{width:min(100%,360px)}.login-card h2{font-size:28px;margin:0 0 8px}.login-card>p{color:#697b8b;line-height:1.6;margin-bottom:28px}.login-card label{display:block;font-size:12px;font-weight:700;margin-bottom:8px}.login-card input{box-sizing:border-box;width:100%;padding:13px;border:1px solid #ccd7df;border-radius:5px;font:inherit}.login-card button{width:100%;margin-top:16px}.login-note{font-size:11px;color:#768694;margin-top:18px;line-height:1.6}.login-error{min-height:20px;color:#a43d3d;font-size:12px;margin-top:10px}@media(max-width:760px){.login-shell{grid-template-columns:1fr}.login-brand{padding:32px;min-height:220px}.login-brand h1{font-size:32px}.login-panel{padding:40px 24px}}
+  </style>
+</head>
+<body>
+  <main class="login-shell">
+    <section class="login-brand" aria-labelledby="brand-title">
+      <a class="brand" href="/login.html"><span class="brand-mark">β</span><div><b>Breakpoint</b><small>PROPERTY DESK</small></div></a>
+      <div><h1 id="brand-title">Every property conversation, thoughtfully handled.</h1><p>Sign in to review enquiries, approve trusted property information and coordinate your sales team.</p></div>
+      <small>Developer workspace · Private access</small>
+    </section>
+    <section class="login-panel">
+      <form class="login-card" id="login-form">
+        <h2>Welcome back.</h2>
+        <p>Use your local development access token. Production authentication is configured separately.</p>
+        <label for="token">Development access token</label>
+        <input id="token" name="token" type="password" autocomplete="current-password" required minlength="8" autofocus>
+        <div id="login-error" class="login-error" role="alert" aria-live="polite"></div>
+        <button class="btn primary" type="submit">Sign in</button>
+        <p class="login-note">The token is exchanged for an HttpOnly session cookie and is not saved in browser storage.</p>
+      </form>
+    </section>
+  </main>
+  <script type="module">
+    const form=document.getElementById('login-form'),error=document.getElementById('login-error');
+    form.addEventListener('submit',async event=>{event.preventDefault();error.textContent='';const button=form.querySelector('button');button.disabled=true;button.textContent='Signing in…';try{const response=await fetch('/api/v1/auth/development-login',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:form.token.value})});if(!response.ok){const body=await response.json().catch(()=>null);throw new Error(body?.error?.message||'Unable to sign in.');}form.token.value='';location.replace('/');}catch(reason){error.textContent=reason.message;button.disabled=false;button.textContent='Sign in';}});
+  </script>
+</body>
+</html>
