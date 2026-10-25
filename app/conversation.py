@@ -182,6 +182,26 @@ def process_simulator_message(db: Session, developer_id: uuid.UUID, sender_id: s
     db.add(event)
     expires_at = utc_now() + timedelta(days=30)
     db.add(Message(developer_id=developer_id, conversation_id=conversation.id, direction="INBOUND", content=text, delivery_status="RECEIVED", request_id=request_id, retention_expires_at=expires_at))
+    if conversation.ownership_state == "HUMAN_ACTIVE":
+        conversation.version += 1
+        payload = {
+            "accepted": True,
+            "duplicate": False,
+            "conversationId": str(conversation.id),
+            "conversationVersion": conversation.version,
+            "messageId": None,
+            "deliveryStatus": "BLOCKED_HUMAN_OWNED",
+            "workflowState": conversation.workflow_state,
+            "ownershipState": conversation.ownership_state,
+            "intent": "HUMAN_OWNED",
+            "reply": None,
+            "validatorDecision": "BLOCK_HUMAN_ACTIVE",
+            "catalogSource": None,
+        }
+        db.add(UsageEvent(developer_id=developer_id, conversation_id=conversation.id, route="HUMAN_OWNED", model="DETERMINISTIC", validator_decision="BLOCK_HUMAN_ACTIVE", request_id=request_id))
+        event.response_payload = payload
+        db.commit()
+        return payload, False
     decision = choose_reply(db, developer_id, lead, conversation, text)
     outbound = Message(developer_id=developer_id, conversation_id=conversation.id, direction="OUTBOUND", content=decision["reply"], delivery_status="ACCEPTED", request_id=request_id, retention_expires_at=expires_at)
     db.add(outbound)
@@ -193,6 +213,7 @@ def process_simulator_message(db: Session, developer_id: uuid.UUID, sender_id: s
         "accepted": True,
         "duplicate": False,
         "conversationId": str(conversation.id),
+        "conversationVersion": conversation.version,
         "messageId": str(outbound.id),
         "deliveryStatus": "ACCEPTED",
         "workflowState": conversation.workflow_state,

@@ -14,6 +14,7 @@ from app.config import settings
 from app.database import get_db
 from app.errors import APIError
 from app.models import User
+from app.inbox import router as inbox_router
 from app.simulator import router as simulator_router
 
 
@@ -21,6 +22,7 @@ REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,80}$")
 
 app = FastAPI(title="Breakpoint Property Desk API", version="1.0.0")
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
+app.include_router(inbox_router)
 app.include_router(simulator_router)
 
 
