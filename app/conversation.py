@@ -179,7 +179,15 @@ def choose_reply(db: Session, developer_id: uuid.UUID, lead: Lead, conversation:
     }
 
 
-def process_simulator_message(db: Session, developer_id: uuid.UUID, sender_id: str, event_id: str, text: str, request_id: str) -> tuple[dict, bool]:
+def process_simulator_message(
+    db: Session,
+    developer_id: uuid.UUID,
+    sender_id: str,
+    event_id: str,
+    text: str,
+    request_id: str,
+    failure_point: str | None = None,
+) -> tuple[dict, bool]:
     fingerprint = request_fingerprint(sender_id, text)
     existing = db.scalar(
         select(InboundEvent).where(
@@ -235,6 +243,8 @@ def process_simulator_message(db: Session, developer_id: uuid.UUID, sender_id: s
 
     customer, lead, conversation = get_or_create_conversation(db, developer_id, sender_id)
     event.conversation_id = conversation.id
+    if failure_point == "before_reply":
+        raise RuntimeError("SIMULATED_FAILURE")
     expires_at = utc_now() + timedelta(days=30)
     db.add(Message(developer_id=developer_id, conversation_id=conversation.id, direction="INBOUND", content=text, delivery_status="RECEIVED", request_id=request_id, retention_expires_at=expires_at))
     if conversation.ownership_state in {"HUMAN_ACTIVE", "CLOSED"}:

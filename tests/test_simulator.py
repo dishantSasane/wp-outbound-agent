@@ -94,3 +94,30 @@ def test_simulator_rejects_mismatched_idempotency_key(client, admin_headers):
     assert response.status_code == 422
     assert response.json()["error"]["code"] == "IDEMPOTENCY_MISMATCH"
 
+
+def test_injected_failure_rolls_back_and_same_event_can_replay(client, admin_headers):
+    payload = {
+        "senderId": "+919999000008",
+        "eventId": "recoverable-event",
+        "text": "Hello",
+    }
+    failed = client.post(
+        "/api/v1/assistant/simulator/messages",
+        headers={
+            **admin_headers,
+            "Idempotency-Key": "recoverable-event",
+            "X-Simulator-Failure": "before_reply",
+        },
+        json=payload,
+    )
+    recovered = client.post(
+        "/api/v1/assistant/simulator/messages",
+        headers={**admin_headers, "Idempotency-Key": "recoverable-event"},
+        json=payload,
+    )
+
+    assert failed.status_code == 503
+    assert failed.json()["error"]["code"] == "SIMULATED_FAILURE"
+    assert recovered.status_code == 202
+    assert recovered.json()["data"]["duplicate"] is False
+

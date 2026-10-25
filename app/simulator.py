@@ -29,6 +29,9 @@ def send_simulator_message(
     body: SimulatorMessage,
     request: Request,
     idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=120)],
+    simulator_failure: Annotated[
+        str | None, Header(alias="X-Simulator-Failure", pattern=r"^before_reply$")
+    ] = None,
     user: User = Depends(require_roles("DEVELOPER_ADMIN")),
     db: Session = Depends(get_db),
 ):
@@ -38,8 +41,19 @@ def send_simulator_message(
         raise APIError(422, "IDEMPOTENCY_MISMATCH", "Idempotency key must match eventId")
     try:
         payload, duplicate = process_simulator_message(
-            db, user.developer_id, body.senderId, body.eventId, body.text, request.state.request_id
+            db,
+            user.developer_id,
+            body.senderId,
+            body.eventId,
+            body.text,
+            request.state.request_id,
+            simulator_failure,
         )
+    except RuntimeError as exc:
+        db.rollback()
+        if str(exc) == "SIMULATED_FAILURE":
+            raise APIError(503, "SIMULATED_FAILURE", "Injected simulator failure") from exc
+        raise
     except ValueError as exc:
         if str(exc) == "IDEMPOTENCY_PAYLOAD_MISMATCH":
             raise APIError(422, "IDEMPOTENCY_KEY_REUSED", "Idempotency key was reused with different content") from exc
