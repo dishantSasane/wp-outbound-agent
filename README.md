@@ -17,6 +17,8 @@ No WhatsApp messages, invitation emails, document extraction, calendar connectio
 
 The M1 backend now provides PostgreSQL/Alembic foundations, tenant-scoped identity/RBAC scaffolding, liveness/readiness, request IDs, consistent errors and synthetic local fixtures. Its bearer-token bootstrap is restricted to local/test profiles and is not production authentication. Messaging, document processing, dashboard API integration and external providers remain later milestones.
 
+The M2 backend adds a development-only WhatsApp simulator endpoint backed by the persisted production conversation pipeline: deterministic qualification, approved-catalog matching, inbound idempotency, transactional outbox records, opt-out suppression, outgoing commercial-policy validation, usage evidence and optimistic human takeover. It does not send live WhatsApp messages or call an LLM.
+
 ## Production integration requirements
 - Developer-specific deployment, backend, PostgreSQL database and document storage.
 - Server authentication and role-based authorization for every read and write.

@@ -1,5 +1,9 @@
 export interface Lead {id:number;name:string;phone:string;initials:string;project:string;budget:string;source:string;status:string;rep:string;activity:string;location:string;bhk:string;purpose:string;timeline:string;unread:number}
 export interface BackendResult<T> {data:T;requestId:string}
+export type EntityId = string | number;
+export type OwnershipState = 'BOT_ACTIVE'|'HUMAN_PENDING'|'HUMAN_ACTIVE'|'CLOSED';
+export interface SimulatorMessageInput {senderId:string;eventId:string;text:string}
+export interface SimulatorMessageResult {accepted:boolean;duplicate:boolean;conversationId:string;conversationVersion:number;messageId:string|null;deliveryStatus:string;workflowState:string;ownershipState:OwnershipState;intent:string;reply:string|null;validatorDecision:string;catalogSource:string|null}
 export interface DashboardAPI {
  listLeads(filters:Record<string,string>):Promise<BackendResult<Lead[]>>;
  updateLead(id:number,changes:Partial<Lead>):Promise<BackendResult<Lead>>;

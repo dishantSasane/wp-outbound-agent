@@ -194,6 +194,7 @@ class InboundEvent(Base):
     )
     transport: Mapped[str] = mapped_column(String(32))
     provider_event_id: Mapped[str] = mapped_column(String(120))
+    sender_id: Mapped[str] = mapped_column(String(40), index=True)
     request_hash: Mapped[str] = mapped_column(String(64))
     response_payload: Mapped[dict | None] = mapped_column(JSON)
     received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

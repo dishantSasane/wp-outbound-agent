@@ -45,6 +45,8 @@ def send_simulator_message(
             raise APIError(422, "IDEMPOTENCY_KEY_REUSED", "Idempotency key was reused with different content") from exc
         if str(exc) == "IDEMPOTENCY_IN_PROGRESS":
             raise APIError(409, "IDEMPOTENCY_IN_PROGRESS", "The original request is still processing") from exc
+        if str(exc) == "RATE_LIMITED":
+            raise APIError(429, "RATE_LIMITED", "Too many simulator messages; retry later") from exc
         raise
     return JSONResponse(
         {"data": payload, "requestId": request.state.request_id},

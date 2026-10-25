@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -21,6 +21,7 @@ from app.models import (
     UsageEvent,
     utc_now,
 )
+from app.config import settings
 
 
 UNSAFE_PATTERN = re.compile(
@@ -190,12 +191,28 @@ def process_simulator_message(db: Session, developer_id: uuid.UUID, sender_id: s
     if existing:
         if existing.request_hash != fingerprint:
             raise ValueError("IDEMPOTENCY_PAYLOAD_MISMATCH")
+        if existing.response_payload is None:
+            raise ValueError("IDEMPOTENCY_IN_PROGRESS")
         return {**existing.response_payload, "duplicate": True}, True
+
+    recent_events = db.scalar(
+        select(func.count())
+        .select_from(InboundEvent)
+        .where(
+            InboundEvent.developer_id == developer_id,
+            InboundEvent.transport == "SIMULATOR",
+            InboundEvent.sender_id == sender_id,
+            InboundEvent.received_at >= utc_now() - timedelta(minutes=1),
+        )
+    ) or 0
+    if recent_events >= settings.simulator_messages_per_minute:
+        raise ValueError("RATE_LIMITED")
 
     event = InboundEvent(
         developer_id=developer_id,
         transport="SIMULATOR",
         provider_event_id=event_id,
+        sender_id=sender_id,
         request_hash=fingerprint,
     )
     db.add(event)
