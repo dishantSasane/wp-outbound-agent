@@ -22,6 +22,12 @@ class Settings(BaseSettings):
     website_webhook_secret: str | None = None
     meta_app_secret: str | None = None
     meta_verify_token: str | None = None
+    alert_smtp_host: str | None = None
+    alert_smtp_port: int = 587
+    alert_smtp_username: str | None = None
+    alert_smtp_password: str | None = None
+    alert_email_from: str | None = None
+    alert_email_to: str | None = None
 
     @model_validator(mode="after")
     def reject_development_token_in_production(self):

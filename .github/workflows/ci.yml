@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: postgres:17
+        env:
+          POSTGRES_USER: breakpoint
+          POSTGRES_PASSWORD: breakpoint
+          POSTGRES_DB: breakpoint
+        ports:
+          - 55432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      APP_ENVIRONMENT: test
+      APP_DATABASE_URL: sqlite+pysqlite:///:memory:
+      APP_DEVELOPMENT_AUTH_TOKEN: ci-admin-token
+      APP_DEVELOPMENT_ADVISOR_TOKEN: ci-advisor-token
+      APP_TENANT_SLUG: aster-living
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e '.[test]'
+      - run: python -m compileall -q app migrations tests
+      - name: Fast SQLite test suite
+        run: pytest -q
+      - name: PostgreSQL migration up/down
+        env:
+          APP_DATABASE_URL: postgresql+psycopg://breakpoint:breakpoint@localhost:55432/breakpoint
+        run: |
+          alembic upgrade head
+          alembic check
+          alembic downgrade base
+          alembic upgrade head

@@ -9,6 +9,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import and_, or_, select, update
 from sqlalchemy.orm import Session
 
+from app.alerts import record_alert
 from app.auth import current_user, require_roles
 from app.database import get_db
 from app.errors import APIError
@@ -163,5 +164,9 @@ def create_followup(payload: FollowupCreate, request: Request,
     item = ScheduledFollowup(developer_id=user.developer_id, customer_id=customer.id,
                              template_name=payload.template_name, scheduled_at=payload.scheduled_at,
                              status=status, idempotency_key=idempotency_key, created_by_user_id=user.id)
-    db.add(item); db.commit()
+    db.add(item)
+    if status == "BLOCKED_OPT_OUT":
+        record_alert(db, user.developer_id, "FOLLOWUP_BLOCKED_OPT_OUT", "WARNING",
+                     f"Follow-up '{payload.template_name}' suppressed: no active WhatsApp consent")
+    db.commit()
     return {"data": {"id": str(item.id), "status": item.status, "replayed": False}, "requestId": request.state.request_id}

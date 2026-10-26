@@ -402,4 +402,5 @@ class OperationalAlert(Base):
     summary: Mapped[str] = mapped_column(String(240))
     status: Mapped[str] = mapped_column(String(32), default="OPEN", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 

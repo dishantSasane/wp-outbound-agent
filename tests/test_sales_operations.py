@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.database import engine
-from app.models import Customer, Lead, Project, User, utc_now
+from app.models import Customer, Lead, OperationalAlert, Project, User, utc_now
 
 
 def _conversation(client, headers):
@@ -67,3 +67,8 @@ def test_followup_is_blocked_without_active_consent(client, admin_headers):
                                  "scheduledAt": (utc_now() + timedelta(days=1)).isoformat()})
     assert response.status_code == 201
     assert response.json()["data"]["status"] == "BLOCKED_OPT_OUT"
+    with Session(engine) as db:
+        alert = db.scalar(select(OperationalAlert))
+        assert alert is not None
+        assert alert.category == "FOLLOWUP_BLOCKED_OPT_OUT"
+        assert alert.status == "OPEN"
