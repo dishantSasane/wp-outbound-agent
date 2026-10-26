@@ -19,6 +19,9 @@ class Settings(BaseSettings):
     simulator_messages_per_minute: int = Field(default=30, ge=1, le=300)
     storage_root: str = ".local/private-objects"
     maximum_document_bytes: int = Field(default=20 * 1024 * 1024, ge=1024)
+    website_webhook_secret: str | None = None
+    meta_app_secret: str | None = None
+    meta_verify_token: str | None = None
 
     @model_validator(mode="after")
     def reject_development_token_in_production(self):

@@ -2,6 +2,7 @@ import {service} from './service.js';
 import {roles,statusOptions} from './data.js';
 import * as pages from './pages.js';
 import {icon,esc,btn,badge,avatar,select,field,head,empty,floorplan} from './ui.js';
+await service.ready;
 let s=service.get();
 const routes=[['home','Home','home','WORKSPACE'],['leads','Leads','users'],['inbox','WhatsApp Inbox','chat'],['visits','Site Visits','calendar'],['properties','Properties','building','PROPERTY STUDIO'],['documents','Documents','file'],['review','Document Review','check'],['media','Media Library','image'],['assistant','WhatsApp Assistant','assistant','AUTOMATION & INSIGHTS'],['followups','Follow-ups','clock'],['reports','Reports','chart'],['workspace','Team & Settings','settings','MANAGE']];
 const v={page:location.hash.slice(1)||'home',chatId:1,visitView:'calendar',propertyView:'grid',workspaceTab:'team',reportPeriod:'This month'};
