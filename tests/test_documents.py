@@ -108,6 +108,9 @@ def test_publish_requires_current_version_and_rollback_preserves_history(client,
     assert rolled_back.json()["data"]["eventType"] == "ROLLBACK"
     with Session(engine) as db:
         assert db.scalar(select(PropertyOffering.price_min_inr)) == 18_200_000
+    search = client.get("/api/v1/knowledge/search?q=December", headers=admin_headers)
+    assert search.status_code == 200
+    assert search.json()["data"] == []
 
 
 def test_only_approved_chunks_are_retrievable(client, admin_headers):

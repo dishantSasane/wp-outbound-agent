@@ -9,7 +9,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       db:
-        image: postgres:17
+        image: pgvector/pgvector:pg17
         env:
           POSTGRES_USER: breakpoint
           POSTGRES_PASSWORD: breakpoint
@@ -32,7 +32,9 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -e '.[test]'
+      - run: python -m pip install --upgrade pip
+      - run: pip install -e '.[test]' pip-audit
+      - run: pip-audit --skip-editable
       - run: python -m compileall -q app migrations tests
       - name: Fast SQLite test suite
         run: pytest -q

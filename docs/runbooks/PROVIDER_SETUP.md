@@ -8,7 +8,7 @@ Blocked on: Meta app secret, verify token, system-user/access token, WABA ID, ph
 
 1. Create/verify the Meta Business + WhatsApp Business Account for this developer.
 2. Register the phone number, obtain the system-user access token and WABA/phone IDs.
-3. Set `APP_META_APP_SECRET`, `APP_META_VERIFY_TOKEN` for this developer's deployment.
+3. Set `APP_META_APP_SECRET`, `APP_META_VERIFY_TOKEN`, `APP_META_ACCESS_TOKEN`, and `APP_META_PHONE_NUMBER_ID` for this developer's deployment.
 4. Subscribe the webhook to this developer's dedicated host (`DEPLOYMENT.md` step 8) — never a shared endpoint across developers.
 5. Get message templates approved before any proactive/follow-up send; the server only sends what policy allows (`00-START-HERE.md`).
 6. Validate in Meta's sandbox before flipping the developer to live traffic; record the sandbox evidence in that milestone's report, matching the M6 pattern of distinguishing "implemented and test-covered" from "live-verified."
@@ -38,7 +38,7 @@ Not yet connected. Appointment confirmation correctly reports `NOT_CONNECTED` an
 
 ## Email alerts
 
-Not yet connected — operational alerts are persisted (M7) but not delivered. Pick a transactional provider (SMTP/SES/SendGrid), store its API key per `SECRETS_INVENTORY.md`, and wire delivery without weakening the PII-minimization rule in `11-OPERATIONS-AND-SECURITY.md` (redact phone numbers/message content from alert bodies).
+The SMTP adapter and scheduled CLI exist, but live delivery is unverified without provider credentials. Configure the `APP_ALERT_*` variables from `SECRETS_INVENTORY.md` without weakening the PII-minimization rule in `11-OPERATIONS-AND-SECURITY.md`.
 
 ## Website lead events
 

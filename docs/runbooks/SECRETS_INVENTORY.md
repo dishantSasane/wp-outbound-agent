@@ -15,16 +15,22 @@ Names only — no values are recorded here or anywhere in source control. Set re
 | `APP_WEBSITE_WEBHOOK_SECRET` | HMAC signing secret for inbound website lead events | wherever the website connector is enabled |
 | `APP_META_APP_SECRET` | Meta app secret (webhook signature verification, Cloud API) | wherever Meta WhatsApp/Lead Ads is enabled |
 | `APP_META_VERIFY_TOKEN` | Meta webhook subscription verify token | wherever Meta is enabled |
+| `APP_META_ACCESS_TOKEN` | Meta Cloud API bearer credential | wherever outbound WhatsApp is enabled |
+| `APP_META_PHONE_NUMBER_ID` | Meta WhatsApp sender resource ID | wherever outbound WhatsApp is enabled |
+| `APP_META_GRAPH_API_VERSION` | Explicit Graph API version used by the adapter | wherever Meta is enabled |
+| `APP_ALERT_SMTP_HOST` / `APP_ALERT_SMTP_PORT` | Transactional alert SMTP endpoint | wherever email alerts are enabled |
+| `APP_ALERT_SMTP_USERNAME` / `APP_ALERT_SMTP_PASSWORD` | Optional SMTP authentication | wherever required by the SMTP provider |
+| `APP_ALERT_EMAIL_FROM` / `APP_ALERT_EMAIL_TO` | PII-minimized alert routing | wherever email alerts are enabled |
 
 ## Pending — not yet modeled as settings, required before enabling the feature
 
 | Secret | Needed for |
 |---|---|
-| Meta system-user access token, WABA ID, phone number ID | Live WhatsApp Cloud API sends (M6 blocker, see `M6-REPORT.md`) |
+| Meta WABA ID and approved template identifiers | Provider onboarding/template sends (M6 blocker, see `M6-REPORT.md`) |
 | Meta Lead Ads app review grant | Live Lead Ads connector |
 | Google OAuth client ID/secret + authorized spreadsheet ID | Google Sheets/Forms connector, Google Calendar sync |
 | Outlook/Microsoft OAuth client ID/secret | Outlook Calendar sync |
-| Transactional email provider API key (e.g. SMTP/SES/SendGrid) | Operational failure-alert delivery (M7 persists alerts; delivery is unimplemented) |
+| Transactional email provider credentials | Live operational alert delivery (adapter implemented; credentials unavailable) |
 | Object-storage provider credentials (if not local filesystem) | Production object storage |
 | Malware-scanning service credentials | Production upload scanning (`11-OPERATIONS-AND-SECURITY.md`) |
 

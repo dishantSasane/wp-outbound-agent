@@ -3,8 +3,9 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timezone
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, JSON, String, Table, Text, Column, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, JSON, String, Table, Text, Column, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+from pgvector.sqlalchemy import Vector
 
 from app.database import Base
 
@@ -319,6 +320,14 @@ class CatalogPublication(Base):
 
 class DocumentChunk(Base):
     __tablename__ = "document_chunks"
+    __table_args__ = (
+        Index(
+            "ix_document_chunks_embedding_hnsw",
+            "embedding",
+            postgresql_using="hnsw",
+            postgresql_ops={"embedding": "vector_cosine_ops"},
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     developer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("developer_config.id", ondelete="CASCADE"), index=True)
@@ -328,6 +337,7 @@ class DocumentChunk(Base):
     content_hash: Mapped[str] = mapped_column(String(64))
     is_approved: Mapped[bool] = mapped_column(Boolean, default=False, index=True)
     source_reference: Mapped[str] = mapped_column(String(160))
+    embedding: Mapped[list[float] | None] = mapped_column(Vector(32), nullable=True)
 
 
 class PropertyMedia(Base):

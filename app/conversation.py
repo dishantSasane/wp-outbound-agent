@@ -187,12 +187,13 @@ def process_simulator_message(
     text: str,
     request_id: str,
     failure_point: str | None = None,
+    transport: str = "SIMULATOR",
 ) -> tuple[dict, bool]:
     fingerprint = request_fingerprint(sender_id, text)
     existing = db.scalar(
         select(InboundEvent).where(
             InboundEvent.developer_id == developer_id,
-            InboundEvent.transport == "SIMULATOR",
+            InboundEvent.transport == transport,
             InboundEvent.provider_event_id == event_id,
         )
     )
@@ -208,7 +209,7 @@ def process_simulator_message(
         .select_from(InboundEvent)
         .where(
             InboundEvent.developer_id == developer_id,
-            InboundEvent.transport == "SIMULATOR",
+            InboundEvent.transport == transport,
             InboundEvent.sender_id == sender_id,
             InboundEvent.received_at >= utc_now() - timedelta(minutes=1),
         )
@@ -218,7 +219,7 @@ def process_simulator_message(
 
     event = InboundEvent(
         developer_id=developer_id,
-        transport="SIMULATOR",
+        transport=transport,
         provider_event_id=event_id,
         sender_id=sender_id,
         request_hash=fingerprint,
@@ -231,7 +232,7 @@ def process_simulator_message(
         raced = db.scalar(
             select(InboundEvent).where(
                 InboundEvent.developer_id == developer_id,
-                InboundEvent.transport == "SIMULATOR",
+                InboundEvent.transport == transport,
                 InboundEvent.provider_event_id == event_id,
             )
         )
@@ -242,6 +243,26 @@ def process_simulator_message(
         return {**raced.response_payload, "duplicate": True}, True
 
     customer, lead, conversation = get_or_create_conversation(db, developer_id, sender_id)
+    latest_consent = db.scalar(
+        select(ConsentRecord)
+        .where(
+            ConsentRecord.customer_id == customer.id,
+            ConsentRecord.channel == "WHATSAPP",
+        )
+        .order_by(ConsentRecord.recorded_at.desc())
+        .limit(1)
+    )
+    if latest_consent is None and transport == "META_CLOUD":
+        db.add(
+            ConsentRecord(
+                developer_id=developer_id,
+                customer_id=customer.id,
+                channel="WHATSAPP",
+                purpose="PROPERTY_ENQUIRY",
+                status="ACTIVE",
+                provenance="META_INBOUND_CUSTOMER_MESSAGE",
+            )
+        )
     event.conversation_id = conversation.id
     if failure_point == "before_reply":
         raise RuntimeError("SIMULATED_FAILURE")
@@ -280,7 +301,7 @@ def process_simulator_message(
                 channel="WHATSAPP",
                 purpose="PROPERTY_ENQUIRY",
                 status="REVOKED",
-                provenance="SIMULATOR_INBOUND_STOP",
+                provenance=f"{transport}_INBOUND_STOP",
             )
         )
     validator_result = validate_outgoing(
@@ -300,7 +321,7 @@ def process_simulator_message(
     outbound = Message(developer_id=developer_id, conversation_id=conversation.id, direction="OUTBOUND", content=decision["reply"], delivery_status="ACCEPTED", request_id=request_id, retention_expires_at=expires_at)
     db.add(outbound)
     db.flush()
-    db.add(OutboxMessage(developer_id=developer_id, conversation_id=conversation.id, message_id=outbound.id, idempotency_key=f"simulator:{event_id}:reply", transport="SIMULATOR", status="ACCEPTED"))
+    db.add(OutboxMessage(developer_id=developer_id, conversation_id=conversation.id, message_id=outbound.id, idempotency_key=f"{transport.lower()}:{event_id}:reply", transport=transport, status="ACCEPTED"))
     db.add(UsageEvent(developer_id=developer_id, conversation_id=conversation.id, route=decision["intent"], model="DETERMINISTIC", validator_decision=decision["validatorDecision"], request_id=request_id))
     conversation.version += 1
     payload = {

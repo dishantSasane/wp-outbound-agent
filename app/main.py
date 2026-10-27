@@ -5,7 +5,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, text
@@ -16,7 +16,7 @@ from app.auth import current_user, hash_token, require_roles
 from app.config import settings
 from app.database import get_db
 from app.errors import APIError
-from app.models import DeveloperConfig, User
+from app.models import DeveloperConfig, Project, PropertyOffering, User
 from app.inbox import router as inbox_router
 from app.simulator import router as simulator_router
 from app.documents import router as documents_router
@@ -57,6 +57,10 @@ class DevelopmentLogin(BaseModel):
 
 @app.middleware("http")
 async def secure_request_context(request: Request, call_next):
+    if request.url.path in {"/", "/index.html"} and not request.cookies.get(
+        "breakpoint_session"
+    ):
+        return RedirectResponse("/login.html", status_code=307)
     supplied = request.headers.get("X-Request-ID", "")
     request.state.request_id = supplied if REQUEST_ID_PATTERN.fullmatch(supplied) else str(uuid.uuid4())
     response = await call_next(request)
@@ -189,6 +193,48 @@ def list_team(
         },
         "requestId": request_id(request),
     }
+
+
+@app.get("/api/v1/projects")
+def list_projects(
+    request: Request,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
+    projects = db.scalars(
+        select(Project)
+        .where(Project.developer_id == user.developer_id)
+        .order_by(Project.created_at, Project.id)
+    ).all()
+    data = []
+    for project in projects:
+        offerings = db.scalars(
+            select(PropertyOffering)
+            .where(PropertyOffering.project_id == project.id)
+            .order_by(PropertyOffering.price_min_inr)
+        ).all()
+        data.append(
+            {
+                "id": str(project.id),
+                "name": project.name,
+                "location": project.location,
+                "publishStatus": project.publish_status,
+                "effectiveAt": project.effective_at.isoformat(),
+                "offerings": [
+                    {
+                        "id": str(offering.id),
+                        "configuration": offering.configuration,
+                        "carpetAreaSqft": offering.carpet_area_sqft,
+                        "priceMinInr": offering.price_min_inr,
+                        "possession": offering.possession,
+                        "isDisplayed": offering.is_displayed,
+                        "sourceLabel": offering.source_label,
+                    }
+                    for offering in offerings
+                ],
+            }
+        )
+    return {"data": data, "requestId": request_id(request)}
 
 
 frontend_directory = Path(__file__).resolve().parent.parent / "dist"

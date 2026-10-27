@@ -26,14 +26,16 @@ Re-ran the M3 200-conversation simulator benchmark against current `main` (M6/M7
 
 ```text
 .venv/bin/pytest -q
-50 passed, 1 upstream Starlette TestClient deprecation warning
+55 passed, 1 upstream Starlette TestClient deprecation warning
 ```
+
+`pip check` reports no broken requirements and `pip-audit --skip-editable` reports no known dependency vulnerabilities. JavaScript syntax checks and `git diff --check` also pass.
 
 New tests: `tests/test_retention.py` (purges only past-retention messages), `tests/test_alerts.py` (SMTP-unconfigured no-op; mocked SMTP delivers and marks `delivered_at`), plus an assertion added to `tests/test_sales_operations.py` proving the opt-out-blocked follow-up path now creates a real `OperationalAlert` row.
 
 ```text
 docker compose up -d db
-.venv/bin/alembic upgrade head        # clean apply of 20261026_0007 on top of M1-M7 history
+.venv/bin/alembic upgrade head        # clean apply through 20261027_0008 (pgvector chunks)
 .venv/bin/alembic downgrade base && .venv/bin/alembic upgrade head   # full round-trip, no errors
 .venv/bin/alembic check                # No new upgrade operations detected.
 ```

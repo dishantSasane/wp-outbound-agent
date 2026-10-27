@@ -42,7 +42,7 @@ def current_user(
             DeveloperConfig.slug == settings.tenant_slug,
         )
     )
-    if user is None or not hmac.compare_digest(user.token_hash, supplied_hash):
+    if user is None or not user.token_hash or not hmac.compare_digest(user.token_hash, supplied_hash):
         raise APIError(401, "INVALID_CREDENTIALS", "Credentials are invalid")
     if user.status != "ACTIVE":
         raise APIError(403, "ACCOUNT_INACTIVE", "Account access is inactive")

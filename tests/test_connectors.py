@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 from app.config import settings
 from app.database import engine
 from app.models import ConsentRecord, Customer, Lead, LeadSourceEvent
+from app.models import InboundEvent, OutboxMessage
 
 
 def _payload(event_id="web-1", opt_in=True):
@@ -55,3 +56,37 @@ def test_google_fixture_has_no_outreach_consent_without_opt_in(client, admin_hea
     assert response.status_code == 202
     with Session(engine) as db:
         assert db.scalar(select(ConsentRecord.status)) == "ABSENT"
+
+
+def test_meta_whatsapp_webhook_verifies_signature_and_replays(client, monkeypatch):
+    monkeypatch.setattr(settings, "meta_app_secret", "meta-test-secret")
+    payload = {
+        "object": "whatsapp_business_account",
+        "entry": [{"changes": [{"field": "messages", "value": {"messages": [{
+            "from": "919876543211", "id": "wamid.abc123", "type": "text",
+            "text": {"body": "Powai 2 BHK under 2 crore"},
+        }]}}]}],
+    }
+    raw = json.dumps(payload, separators=(",", ":")).encode()
+    signature = "sha256=" + hmac.new(b"meta-test-secret", raw, hashlib.sha256).hexdigest()
+    headers = {"Content-Type": "application/json", "X-Hub-Signature-256": signature}
+
+    first = client.post("/api/v1/lead-sources/meta/whatsapp/webhook", content=raw, headers=headers)
+    replay = client.post("/api/v1/lead-sources/meta/whatsapp/webhook", content=raw, headers=headers)
+
+    assert first.status_code == 202
+    assert replay.status_code == 202
+    assert replay.json()["data"]["accepted"][0]["replayed"] is True
+    with Session(engine) as db:
+        assert db.scalar(select(func.count()).select_from(InboundEvent)) == 1
+        assert db.scalar(select(func.count()).select_from(OutboxMessage)) == 1
+        assert db.scalar(select(ConsentRecord.provenance)) == "META_INBOUND_CUSTOMER_MESSAGE"
+
+
+def test_meta_webhook_challenge_requires_configured_verify_token(client, monkeypatch):
+    monkeypatch.setattr(settings, "meta_verify_token", "verify-me")
+    ok = client.get("/api/v1/lead-sources/meta/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=verify-me&hub.challenge=12345")
+    denied = client.get("/api/v1/lead-sources/meta/whatsapp/webhook?hub.mode=subscribe&hub.verify_token=wrong&hub.challenge=12345")
+    assert ok.status_code == 200
+    assert ok.text == "12345"
+    assert denied.status_code == 403

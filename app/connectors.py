@@ -6,6 +6,7 @@ import re
 import uuid
 
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -15,6 +16,7 @@ from app.config import settings
 from app.database import get_db
 from app.errors import APIError
 from app.models import ConsentRecord, Customer, DeveloperConfig, Lead, LeadSourceEvent, User
+from app.conversation import process_simulator_message
 
 router = APIRouter(prefix="/api/v1/lead-sources", tags=["lead-sources"])
 PHONE = re.compile(r"^\+[1-9][0-9]{7,14}$")
@@ -92,3 +94,58 @@ def fixture_event(source: str, payload: LeadPayload, request: Request,
     event, replayed = _ingest(db, user.developer_id, normalized, payload, hashlib.sha256(raw).hexdigest())
     return {"data": {"eventId": str(event.id), "status": event.status, "replayed": replayed},
             "requestId": request.state.request_id}
+
+
+@router.get("/meta/whatsapp/webhook", include_in_schema=False, response_class=PlainTextResponse)
+def verify_meta_webhook(
+    request: Request,
+):
+    mode = request.query_params.get("hub.mode")
+    token = request.query_params.get("hub.verify_token")
+    challenge = request.query_params.get("hub.challenge")
+    if not settings.meta_verify_token or mode != "subscribe" or not hmac.compare_digest(token or "", settings.meta_verify_token):
+        raise APIError(403, "WEBHOOK_VERIFICATION_FAILED", "Webhook verification failed")
+    if not challenge:
+        raise APIError(422, "MISSING_CHALLENGE", "Webhook challenge is required")
+    return challenge
+
+
+@router.post("/meta/whatsapp/webhook", status_code=202, include_in_schema=False)
+async def receive_meta_whatsapp(request: Request, db: Session = Depends(get_db)):
+    if not settings.meta_app_secret:
+        raise APIError(503, "CONNECTOR_NOT_CONFIGURED", "Meta webhook is not configured")
+    raw = await request.body()
+    supplied = request.headers.get("X-Hub-Signature-256", "")
+    expected = "sha256=" + hmac.new(settings.meta_app_secret.encode(), raw, hashlib.sha256).hexdigest()
+    if not hmac.compare_digest(supplied, expected):
+        raise APIError(401, "INVALID_SIGNATURE", "Webhook signature is invalid")
+    try:
+        payload = await request.json()
+        messages = [
+            message
+            for entry in payload["entry"]
+            for change in entry["changes"]
+            for message in change["value"].get("messages", [])
+        ]
+    except (KeyError, TypeError, ValueError) as exc:
+        raise APIError(422, "INVALID_META_WEBHOOK", "Meta webhook payload is invalid") from exc
+    developer = db.scalar(select(DeveloperConfig).where(DeveloperConfig.slug == settings.tenant_slug))
+    accepted = []
+    for message in messages:
+        if message.get("type") != "text" or not isinstance(message.get("text", {}).get("body"), str):
+            continue
+        try:
+            result, replayed = process_simulator_message(
+                db,
+                developer.id,
+                "+" + str(message["from"]).lstrip("+"),
+                str(message["id"]),
+                message["text"]["body"],
+                request.state.request_id,
+                transport="META_CLOUD",
+            )
+        except (KeyError, ValueError) as exc:
+            db.rollback()
+            raise APIError(422, "INVALID_META_MESSAGE", "Meta message is invalid") from exc
+        accepted.append({"providerMessageId": message["id"], "conversationId": result["conversationId"], "replayed": replayed})
+    return {"data": {"accepted": accepted}, "requestId": request.state.request_id}

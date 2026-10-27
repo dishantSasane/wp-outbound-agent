@@ -1,25 +1,19 @@
 # Breakpoint Property Desk
 
-A responsive, 12-screen, interactive frontend design preview for a developer-specific WhatsApp property enquiry service. Inspired by the actual Breakpoint brand palette: midnight #04070d, ice blue #a6daff and slate #8595ab; adapted to readable light work surfaces.
+A developer-specific WhatsApp property enquiry platform with a FastAPI/PostgreSQL backend and the preserved 12-screen Breakpoint dashboard. It includes guarded qualification, human takeover, document approval/RAG, lead-source contracts, site visits, follow-ups, alerts and simulator/load tooling.
 
 ## Screens
 Home, Leads, WhatsApp Inbox, Site Visits, Properties, Documents, Document Review, Media Library, WhatsApp Assistant, Follow-ups, Reports, Team & Settings. The last screen groups team, connections and business settings. Lead and property details are accessible drawers; scheduling and uploading are guided dialogs.
 
 ## Running
-Buildless ES modules: serve `dist` with any HTTP static server. No dependency installation or build is required.
-
-For the Phase 1 backend foundation, PostgreSQL migrations, seed command and API server, follow [`docs/runbooks/LOCAL_SETUP.md`](docs/runbooks/LOCAL_SETUP.md). The frontend remains explicitly in demo mode until the M5 API adapter integration; starting the backend does not silently convert browser demo actions into production actions.
+Follow [`docs/runbooks/LOCAL_SETUP.md`](docs/runbooks/LOCAL_SETUP.md). FastAPI serves both `/api/v1/*` and the buildless `dist/` dashboard. The default dashboard mode is connected and requires the local/test login exchange; append `?demo=1` only for the explicit offline design preview.
 
 ## Data boundary
-This is a frontend preview, not a live WhatsApp service. Every screen labels demo data. The service adapter in `dist/service.js` owns local state and chat operations. Replace it with an authenticated backend implementation; `dist/contracts.d.ts` specifies representative typed contracts. `dist/data.js` contains all initial sample business records. Data persists locally where browser storage is available. Reset is available in business settings.
+Connected mode hydrates tenant-scoped teams, projects, documents, conversations/messages, visits, media and follow-ups from authenticated APIs and does not persist business data in browser storage. `dist/data.js` and localStorage are used only in explicit `?demo=1` mode. Connected-mode controls without an implemented server workflow fail visibly and never report fabricated success.
 
-No WhatsApp messages, invitation emails, document extraction, calendar connections, production authentication or backend authorization are implemented or claimed. Uploaded documents retain metadata only and show Awaiting extraction. Media uploads are browser previews. Large images may exceed localStorage capacity; durable file handling requires backend object storage. All property images and document content are illustrative.
+The local/test login uses an HttpOnly SameSite cookie backed by fixture tokens; production rejects development tokens and requires deployment-specific identity configuration. Property photography remains illustrative. Live Meta, Google, calendar and SMTP behavior is not claimed without the credentials and sandbox evidence listed in [`PROVIDER_SETUP.md`](docs/runbooks/PROVIDER_SETUP.md).
 
-The M1 backend now provides PostgreSQL/Alembic foundations, tenant-scoped identity/RBAC scaffolding, liveness/readiness, request IDs, consistent errors and synthetic local fixtures. Its bearer-token bootstrap is restricted to local/test profiles and is not production authentication. Messaging, document processing, dashboard API integration and external providers remain later milestones.
-
-The M2 backend adds a development-only WhatsApp simulator endpoint backed by the persisted production conversation pipeline: deterministic qualification, approved-catalog matching, inbound idempotency, transactional outbox records, opt-out suppression, outgoing commercial-policy validation, usage evidence and optimistic human takeover. It does not send live WhatsApp messages or call an LLM.
-
-The M3 harness can exercise overlapping deterministic conversations through the real HTTP API: `.venv/bin/python -m app.load_test --token "$APP_DEVELOPMENT_AUTH_TOKEN" --customers 200 --turns 2 --workers 25`. Results are simulator/PostgreSQL measurements only and do not represent live Meta or LLM throughput.
+Milestone evidence lives in `docs/implementation/M0-REPORT.md` through `M8-REPORT.md`. The M3/M8 harness exercises overlapping deterministic conversations through the real HTTP API: `.venv/bin/python -m app.load_test --token "$APP_DEVELOPMENT_AUTH_TOKEN" --customers 200 --turns 2 --workers 25`. Those figures are simulator/PostgreSQL measurements only and do not represent live Meta or LLM throughput.
 
 ## Production integration requirements
 - Developer-specific deployment, backend, PostgreSQL database and document storage.
@@ -28,7 +22,7 @@ The M3 harness can exercise overlapping deterministic conversations through the 
 - Live WhatsApp consent, opt-out, messaging-window and approved-template validation.
 - Document storage and extraction with versioned field sources. Server-enforced approvals, conflict checks and audit history before publishing.
 - Manual visit confirmation unless calendar provider availability has actually returned. Server checks for time conflicts.
-- Invite delivery, verified role changes, provider connections and failure-alert delivery.
+- Provider credentials, app review/sandbox validation, production identity and scheduled operations are deployment gates documented in the runbooks.
 - Durable audit and retention settings; the demo never deletes customer history.
 
 ## Assets

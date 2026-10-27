@@ -56,7 +56,8 @@ def conversations(request: Request, user: User = Depends(require_roles(*SALES_RO
     rows = db.execute(select(Conversation, Customer, Lead).join(Customer, Conversation.customer_id == Customer.id)
                       .join(Lead, Conversation.lead_id == Lead.id)
                       .where(Conversation.developer_id == user.developer_id).order_by(Conversation.updated_at.desc()).limit(100)).all()
-    return {"data": [{"id": str(c.id), "senderId": customer.sender_id, "leadId": str(lead.id),
+    return {"data": [{"id": str(c.id), "senderId": customer.sender_id, "customerId": str(customer.id),
+                      "leadId": str(lead.id), "source": lead.source,
                       "workflowState": c.workflow_state, "ownershipState": c.ownership_state,
                       "ownerUserId": str(c.owner_user_id) if c.owner_user_id else None, "version": c.version,
                       "preferences": lead.preferences} for c, customer, lead in rows], "requestId": request.state.request_id}
@@ -125,6 +126,16 @@ def create_appointment(payload: AppointmentCreate, request: Request, user: User 
                      "syncStatus": item.sync_status}, "requestId": request.state.request_id}
 
 
+@router.get("/appointments")
+def list_appointments(request: Request, user: User = Depends(require_roles(*SALES_ROLES)), db: Session = Depends(get_db)):
+    items = db.scalars(select(Appointment).where(Appointment.developer_id == user.developer_id)
+                       .order_by(Appointment.starts_at).limit(100)).all()
+    return {"data": [{"id": str(item.id), "leadId": str(item.lead_id), "projectId": str(item.project_id),
+                      "assignedUserId": str(item.assigned_user_id), "startsAt": item.starts_at.isoformat(),
+                      "endsAt": item.ends_at.isoformat(), "status": item.status, "version": item.version,
+                      "syncStatus": item.sync_status} for item in items], "requestId": request.state.request_id}
+
+
 @router.patch("/appointments/{appointment_id}")
 def update_appointment(appointment_id: uuid.UUID, payload: AppointmentStatus, request: Request,
                        user: User = Depends(require_roles(*SALES_ROLES)), db: Session = Depends(get_db)):
@@ -170,3 +181,12 @@ def create_followup(payload: FollowupCreate, request: Request,
                      f"Follow-up '{payload.template_name}' suppressed: no active WhatsApp consent")
     db.commit()
     return {"data": {"id": str(item.id), "status": item.status, "replayed": False}, "requestId": request.state.request_id}
+
+
+@router.get("/followups")
+def list_followups(request: Request, user: User = Depends(require_roles(*SALES_ROLES)), db: Session = Depends(get_db)):
+    items = db.scalars(select(ScheduledFollowup).where(ScheduledFollowup.developer_id == user.developer_id)
+                       .order_by(ScheduledFollowup.scheduled_at.desc()).limit(100)).all()
+    return {"data": [{"id": str(item.id), "customerId": str(item.customer_id),
+                      "templateName": item.template_name, "scheduledAt": item.scheduled_at.isoformat(),
+                      "status": item.status} for item in items], "requestId": request.state.request_id}

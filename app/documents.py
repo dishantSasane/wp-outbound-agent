@@ -3,6 +3,8 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
+import math
+import re
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -14,7 +16,7 @@ from openpyxl import load_workbook
 from PIL import Image
 from pypdf import PdfReader
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.auth import current_user, require_roles
@@ -32,6 +34,17 @@ ALLOWED = {".csv": "text/csv", ".pdf": "application/pdf",
            ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
            ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
 MEDIA_ALLOWED = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+
+
+def _embedding(text: str) -> list[float]:
+    """Deterministic bounded embedding for local retrieval; provider embeddings can replace it."""
+    values = [0.0] * 32
+    for token in re.findall(r"[a-z0-9]+", text.casefold()):
+        digest = hashlib.sha256(token.encode()).digest()
+        index = digest[0] % len(values)
+        values[index] += 1.0 if digest[1] & 1 else -1.0
+    norm = math.sqrt(sum(value * value for value in values)) or 1.0
+    return [value / norm for value in values]
 
 
 class UploadInit(BaseModel):
@@ -283,10 +296,15 @@ def publish(document_id: uuid.UUID, payload: PublishInput, request: Request,
                                      snapshot_before=before, snapshot_after=after, effective_at=payload.effective_at)
     db.add(publication)
     db.flush()
+    db.execute(update(DocumentChunk).where(DocumentChunk.developer_id == user.developer_id,
+                                           DocumentChunk.project_id == item.project_id,
+                                           DocumentChunk.is_approved.is_(True))
+               .values(is_approved=False))
     db.add(DocumentChunk(developer_id=user.developer_id, project_id=item.project_id,
                          document_version_id=version.id, text=version.extracted_text,
                          content_hash=hashlib.sha256(version.extracted_text.encode()).hexdigest(),
-                         is_approved=True, source_reference=f"{item.filename} v{version.version}"))
+                         is_approved=True, source_reference=f"{item.filename} v{version.version}",
+                         embedding=_embedding(version.extracted_text)))
     item.status = "PUBLISHED"
     db.add(AuditEvent(developer_id=user.developer_id, actor_user_id=user.id, action="DOCUMENT_PUBLISHED",
                       subject_type="DOCUMENT", subject_id=str(item.id), request_id=request.state.request_id))
@@ -312,6 +330,10 @@ def rollback(document_id: uuid.UUID, payload: RollbackInput, request: Request,
                                event_type="ROLLBACK", snapshot_before=before, snapshot_after=target.snapshot_before,
                                effective_at=utc_now())
     db.add(event)
+    db.execute(update(DocumentChunk).where(DocumentChunk.developer_id == user.developer_id,
+                                           DocumentChunk.document_version_id == target.document_version_id,
+                                           DocumentChunk.is_approved.is_(True))
+               .values(is_approved=False))
     db.commit()
     return {"data": {"publicationId": str(event.id), "eventType": "ROLLBACK"}, "requestId": request.state.request_id}
 
@@ -319,9 +341,13 @@ def rollback(document_id: uuid.UUID, payload: RollbackInput, request: Request,
 @router.get("/knowledge/search")
 def knowledge_search(request: Request, q: str = Query(min_length=2, max_length=120),
                      user: User = Depends(current_user), db: Session = Depends(get_db)):
-    chunks = db.scalars(select(DocumentChunk).where(DocumentChunk.developer_id == user.developer_id,
-                                                     DocumentChunk.is_approved.is_(True),
-                                                     DocumentChunk.text.ilike(f"%{q}%")).limit(10)).all()
+    query = select(DocumentChunk).where(DocumentChunk.developer_id == user.developer_id,
+                                         DocumentChunk.is_approved.is_(True))
+    if db.bind.dialect.name == "postgresql":
+        query = query.order_by(DocumentChunk.embedding.cosine_distance(_embedding(q)))
+    else:
+        query = query.where(DocumentChunk.text.ilike(f"%{q}%"))
+    chunks = db.scalars(query.limit(10)).all()
     data = []
     for chunk in chunks:
         version = db.get(DocumentVersion, chunk.document_version_id)
@@ -371,3 +397,28 @@ def media_content(media_id: uuid.UUID, user: User = Depends(current_user), db: S
         raise APIError(404, "MEDIA_NOT_FOUND", "Media was not found")
     return Response(storage.read(media.object_key), media_type=media.mime_type,
                     headers={"Content-Disposition": f'inline; filename="{media.filename}"'})
+
+
+@router.get("/media")
+def list_media(request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    items = db.scalars(
+        select(PropertyMedia)
+        .where(PropertyMedia.developer_id == user.developer_id)
+        .order_by(PropertyMedia.created_at.desc())
+        .limit(100)
+    ).all()
+    return {
+        "data": [
+            {
+                "id": str(item.id),
+                "projectId": str(item.project_id),
+                "filename": item.filename,
+                "mimeType": item.mime_type,
+                "status": item.status,
+                "sizeBytes": item.size_bytes,
+                "contentUrl": f"/api/v1/media/{item.id}/content",
+            }
+            for item in items
+        ],
+        "requestId": request.state.request_id,
+    }

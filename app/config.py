@@ -22,6 +22,9 @@ class Settings(BaseSettings):
     website_webhook_secret: str | None = None
     meta_app_secret: str | None = None
     meta_verify_token: str | None = None
+    meta_access_token: str | None = None
+    meta_phone_number_id: str | None = None
+    meta_graph_api_version: str = Field(default="v23.0", pattern=r"^v[0-9]+\.[0-9]+$")
     alert_smtp_host: str | None = None
     alert_smtp_port: int = 587
     alert_smtp_username: str | None = None
