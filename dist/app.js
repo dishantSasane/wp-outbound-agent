@@ -166,14 +166,17 @@ function visitDetail(id) {
   );
 }
 function upload(files) {
+  const live = s.runtimeMode === "api";
   openModal(
     "Keep your property details current.",
-    "Files stay in this browser preview. Automatic extraction will require your document processing backend.",
-    `<form id="upload-form"><div class="field"><label for="upload-files">Choose documents · up to 20 MB each</label><input id="upload-files" type="file" multiple accept=".pdf,.xlsx,.xls,.csv,.doc,.docx,.png,.jpg,.jpeg" ${files ? "" : "required"}></div>${files ? `<p style="font-size:12px;margin-bottom:20px">${[...files].map((f) => esc(f.name)).join(", ")}</p>` : ""}<div class="field"><label for="upload-property">Related property</label>${select(
+    live
+      ? "An Excel or CSV sheet extracts cleanly and instantly — list every unit configuration as its own row and all of them come through at once. PDFs work too; just expect to confirm a few fields by hand during review."
+      : "Files stay in this browser preview. Automatic extraction will require your document processing backend.",
+    `<form id="upload-form">${live ? `<div class="info-banner">${icon("download")}${btn("Download Excel template", "download-template", "link", "download")}</div>` : ""}<div class="field"><label for="upload-files">Choose documents · up to 20 MB each</label><input id="upload-files" type="file" multiple accept=".pdf,.xlsx,.xls,.csv,.doc,.docx,.png,.jpg,.jpeg" ${files ? "" : "required"}></div>${files ? `<p style="font-size:12px;margin-bottom:20px">${[...files].map((f) => esc(f.name)).join(", ")}</p>` : ""}<div class="field"><label for="upload-property">Related property</label>${select(
       "Related property",
       s.properties.map((p) => p.name),
       "upload-property",
-    )}</div><div class="field"><label for="upload-type">Document type</label>${select("Document type", ["Brochure", "Price list", "Availability", "Floor plans", "Other"], "upload-type")}</div><div class="info-banner">${icon("file")}Try the supplied sample in Document Review to explore the approval flow.</div><div class="modal-actions">${btn("Cancel", "close-modal")}<button class="btn primary">Add to demo documents</button></div></form>`,
+    )}</div><div class="field"><label for="upload-type">Document type</label>${select("Document type", ["Brochure", "Price list", "Availability", "Floor plans", "Other"], "upload-type")}</div>${live ? "" : `<div class="info-banner">${icon("file")}Try the supplied sample in Document Review to explore the approval flow.</div>`}<div class="modal-actions">${btn("Cancel", "close-modal")}<button class="btn primary">${live ? "Upload" : "Add to demo documents"}</button></div></form>`,
   );
   pendingFiles = files || null;
 }
@@ -492,6 +495,13 @@ async function action(a) {
       break;
     case "upload":
       upload();
+      break;
+    case "download-template":
+      csv("property-catalog-template.csv", [
+        ["configuration", "price_min_inr", "carpet_area_sqft", "possession"],
+        ["2 BHK", "19500000", "780", "December 2027"],
+        ["3 BHK", "26500000", "1240", "December 2027"],
+      ]);
       break;
     case "document": {
       const d = s.documents.find((d) => d.id === id);
