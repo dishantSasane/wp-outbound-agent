@@ -8,7 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select, text
+from sqlalchemy import func, select, text, update
 from sqlalchemy.orm import Session
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
@@ -16,12 +16,13 @@ from app.auth import current_user, hash_token, require_roles
 from app.config import settings
 from app.database import get_db
 from app.errors import APIError
-from app.models import DeveloperConfig, Project, PropertyOffering, User
+from app.models import DeveloperConfig, Project, PropertyOffering, User, UserSession, utc_now
 from app.inbox import router as inbox_router
 from app.simulator import router as simulator_router
 from app.documents import router as documents_router
 from app.connectors import router as connectors_router
 from app.sales import router as sales_router
+from app.oauth import router as oauth_router
 
 
 REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._:-]{1,80}$")
@@ -33,6 +34,7 @@ app.include_router(simulator_router)
 app.include_router(documents_router)
 app.include_router(connectors_router)
 app.include_router(sales_router)
+app.include_router(oauth_router)
 
 
 def request_id(request: Request) -> str:
@@ -160,7 +162,15 @@ def development_login(
 
 
 @app.post("/api/v1/auth/logout", status_code=204)
-def logout(response: Response):
+def logout(request: Request, response: Response, db: Session = Depends(get_db)):
+    cookie_token = request.cookies.get("breakpoint_session")
+    if cookie_token:
+        db.execute(
+            update(UserSession)
+            .where(UserSession.token_hash == hash_token(cookie_token), UserSession.revoked_at.is_(None))
+            .values(revoked_at=utc_now())
+        )
+        db.commit()
     response.delete_cookie(
         "breakpoint_session", path="/", httponly=True, samesite="strict"
     )

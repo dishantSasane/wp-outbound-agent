@@ -56,11 +56,27 @@ class User(Base):
     )
     email: Mapped[str] = mapped_column(String(320))
     display_name: Mapped[str] = mapped_column(String(160))
-    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    token_hash: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True)
+    google_subject: Mapped[str | None] = mapped_column(String(255), unique=True, nullable=True)
     status: Mapped[str] = mapped_column(String(32), default="ACTIVE", index=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     roles: Mapped[list[Role]] = relationship(secondary=user_roles, lazy="selectin")
     developer: Mapped[DeveloperConfig] = relationship(lazy="joined")
+
+
+class UserSession(Base):
+    """A revocable, expiring OAuth-issued browser session. Distinct from User.token_hash,
+    which remains a separate long-lived static credential for local/test and API/script access."""
+
+    __tablename__ = "user_sessions"
+
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    user_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True, index=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    user: Mapped[User] = relationship(lazy="joined")
 
 
 class Project(Base):

@@ -2,6 +2,16 @@
 
 Each provider is an adapter behind a contract (`app/connectors.py`), implemented and test-covered against fixtures per `M6-REPORT.md`. None is claimed live until the credential blockers below are resolved and sandbox evidence exists — adapters are not falsely represented as verified.
 
+## Google OAuth login (production identity)
+
+This is separate from the Google Sheets/Calendar connectors below — it's what lets this developer's own team sign in to their dashboard. Implemented and test-covered (`app/oauth.py`, `tests/test_oauth.py`).
+
+1. In Google Cloud Console, create an OAuth 2.0 Client ID (type: Web application) scoped to this developer's own project — never share one Google Cloud project/client across developers.
+2. Add this exact authorized redirect URI: `<APP_APP_BASE_URL>/api/v1/auth/oauth/google/callback`.
+3. Set `APP_GOOGLE_OAUTH_CLIENT_ID`, `APP_GOOGLE_OAUTH_CLIENT_SECRET`, and `APP_APP_BASE_URL` (this deployment's own HTTPS origin) in this developer's secret manager/environment.
+4. For each real team member, create their `User` row first (`DEPLOYMENT.md` step 6) with their real email and no token — self-registration is intentionally not supported; signing in with Google only works for an email an admin already added.
+5. Confirm `/login.html`'s "Sign in with Google" button completes a round trip and lands on the dashboard before handing the URL to the client.
+
 ## WhatsApp Cloud API (Meta)
 
 Blocked on: Meta app secret, verify token, system-user/access token, WABA ID, phone number ID, app review, webhook subscription, approved message templates, sender assets.

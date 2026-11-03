@@ -32,6 +32,10 @@ class Settings(BaseSettings):
     alert_smtp_password: str | None = None
     alert_email_from: str | None = None
     alert_email_to: str | None = None
+    google_oauth_client_id: str | None = None
+    google_oauth_client_secret: str | None = None
+    app_base_url: str | None = None
+    oauth_session_hours: int = Field(default=8, ge=1, le=24)
 
     @model_validator(mode="after")
     def reject_development_token_in_production(self):

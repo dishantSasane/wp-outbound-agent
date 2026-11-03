@@ -21,6 +21,9 @@ Names only — no values are recorded here or anywhere in source control. Set re
 | `APP_ALERT_SMTP_HOST` / `APP_ALERT_SMTP_PORT` | Transactional alert SMTP endpoint | wherever email alerts are enabled |
 | `APP_ALERT_SMTP_USERNAME` / `APP_ALERT_SMTP_PASSWORD` | Optional SMTP authentication | wherever required by the SMTP provider |
 | `APP_ALERT_EMAIL_FROM` / `APP_ALERT_EMAIL_TO` | PII-minimized alert routing | wherever email alerts are enabled |
+| `APP_GOOGLE_OAUTH_CLIENT_ID` / `APP_GOOGLE_OAUTH_CLIENT_SECRET` | Production login (Google OAuth) credentials for this developer | required in production; `/login.html`'s "Sign in with Google" returns `503 OAUTH_NOT_CONFIGURED` until set |
+| `APP_APP_BASE_URL` | This deployment's own public HTTPS origin (e.g. `https://client.example.com`), used to build the OAuth redirect URI | required in production alongside the OAuth client credentials |
+| `APP_OAUTH_SESSION_HOURS` | How long an OAuth-issued session lasts before re-login is required (1–24) | optional, defaults to 8 |
 
 ## Pending — not yet modeled as settings, required before enabling the feature
 

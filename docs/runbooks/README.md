@@ -44,7 +44,7 @@ Read in this order — each step depends on the one before it:
 
 ## What's genuinely missing (not yet written)
 
-- **Production identity/login.** Every document above assumes the current `development-login` bearer-token flow, explicitly disabled in production. There is no production login mechanism built yet (planned: an OAuth-based identity provider). Until it exists, there is no way to actually run this for a real client in `APP_ENVIRONMENT=production` — only `local`/`test`, which is why `CLIENT_SETUP_AND_RENDER_DEPLOY.pdf` is scoped to demos only. This isn't a documentation gap; it's a feature that hasn't been built. Flag it before any real client commitment.
+- **Production identity/login is now built.** As of the Google OAuth login (`app/oauth.py`), real client deployments can run with `APP_ENVIRONMENT=production` and real people sign in with their own Google account — see `DEPLOYMENT.md` step 6 and `SECRETS_INVENTORY.md` for the three new `APP_GOOGLE_OAUTH_*`/`APP_APP_BASE_URL` variables. The `development-login` bearer-token flow still exists but only runs in `local`/`test`, exactly as before.
 - **Monitoring/dashboards.** `SECURITY_OPERATIONS.md` names the diagnostics that should be visible (queue lag, webhook failures, etc.) but says plainly these aren't built as dashboards yet. No runbook can cover operating something that doesn't exist yet — this is tracked as future M8+ work, not a missing doc.
 
 Everything else needed to understand and operate the current codebase is covered above.

@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.errors import APIError
 from app.config import settings
-from app.models import DeveloperConfig, User
+from app.models import DeveloperConfig, User, UserSession, utc_now
 
 
 bearer = HTTPBearer(auto_error=False)
@@ -34,6 +34,24 @@ def current_user(
     if not supplied_token:
         raise APIError(401, "AUTHENTICATION_REQUIRED", "Authentication is required")
     supplied_hash = hash_token(supplied_token)
+
+    # OAuth-issued session: random, expiring, individually revocable (checked first;
+    # falls through to the static-token path below for dev-login/API bearer tokens).
+    session = db.scalar(
+        select(UserSession).where(
+            UserSession.token_hash == supplied_hash,
+            UserSession.revoked_at.is_(None),
+            UserSession.expires_at > utc_now(),
+        )
+    )
+    if session is not None:
+        user = session.user
+        if user.status != "ACTIVE":
+            raise APIError(403, "ACCOUNT_INACTIVE", "Account access is inactive")
+        request.state.user = user
+        request.state.session = session
+        return user
+
     user = db.scalar(
         select(User)
         .join(DeveloperConfig, User.developer_id == DeveloperConfig.id)
