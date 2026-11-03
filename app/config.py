@@ -36,6 +36,8 @@ class Settings(BaseSettings):
     google_oauth_client_secret: str | None = None
     app_base_url: str | None = None
     oauth_session_hours: int = Field(default=8, ge=1, le=24)
+    db_pool_size: int = Field(default=10, ge=1, le=100)
+    db_max_overflow: int = Field(default=20, ge=0, le=200)
 
     @model_validator(mode="after")
     def reject_development_token_in_production(self):

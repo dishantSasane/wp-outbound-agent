@@ -29,7 +29,7 @@ This is a god-adjacent node — it's the single choke point every inbound messag
 6. **Ownership check.** If a human advisor currently owns this conversation (`ownership_state == "HUMAN_ACTIVE"`, or it's closed/opted-out), the bot does *not* reply — it just logs the inbound message and bumps the conversation version. This is the guarantee that a human and the bot never talk over each other.
 7. **Reply decision — `choose_reply()`** (see below).
 8. **Outgoing validation — `validate_outgoing()`** (see below) — a second, independent check on whatever `choose_reply()` produced.
-9. **Persist + outbox.** Writes the outbound `Message`, then an `OutboxMessage` row (transport-agnostic, meant to be the actual delivery queue — see `app/transports.py`), then a `UsageEvent` for observability, then increments `conversation.version` (optimistic concurrency, same pattern used in the advisor-claim flow).
+9. **Persist + outbox.** Writes the outbound `Message`, then an `OutboxMessage` row with `status="ACCEPTED"`, then a `UsageEvent` for observability, then increments `conversation.version` (optimistic concurrency, same pattern used in the advisor-claim flow). Writing this row doesn't send anything by itself — `app/outbox.py`'s `deliver_pending_outbox()` (run on a schedule via `app/outbox_cli.py`) is the actual dispatcher that reads `ACCEPTED` rows and calls the configured transport (`app/transports.py`).
 
 ## `choose_reply()` — the "brain," deliberately not an LLM
 

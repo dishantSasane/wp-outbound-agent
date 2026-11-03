@@ -60,7 +60,7 @@ def request_fingerprint(sender_id: str, text: str) -> str:
     return hashlib.sha256(canonical.encode()).hexdigest()
 
 
-def get_or_create_conversation(db: Session, developer_id: uuid.UUID, sender_id: str):
+def get_or_create_conversation(db: Session, developer_id: uuid.UUID, sender_id: str, channel: str = "SIMULATOR"):
     customer = db.scalar(
         select(Customer).where(
             Customer.developer_id == developer_id, Customer.sender_id == sender_id
@@ -80,7 +80,7 @@ def get_or_create_conversation(db: Session, developer_id: uuid.UUID, sender_id: 
     db.add(lead)
     db.flush()
     conversation = Conversation(
-        developer_id=developer_id, customer_id=customer.id, lead_id=lead.id
+        developer_id=developer_id, customer_id=customer.id, lead_id=lead.id, channel=channel
     )
     db.add(conversation)
     db.flush()
@@ -242,7 +242,7 @@ def process_simulator_message(
             raise ValueError("IDEMPOTENCY_PAYLOAD_MISMATCH")
         return {**raced.response_payload, "duplicate": True}, True
 
-    customer, lead, conversation = get_or_create_conversation(db, developer_id, sender_id)
+    customer, lead, conversation = get_or_create_conversation(db, developer_id, sender_id, channel=transport)
     latest_consent = db.scalar(
         select(ConsentRecord)
         .where(

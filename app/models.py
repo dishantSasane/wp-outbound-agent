@@ -234,6 +234,7 @@ class OutboxMessage(Base):
     idempotency_key: Mapped[str] = mapped_column(String(160))
     transport: Mapped[str] = mapped_column(String(32))
     status: Mapped[str] = mapped_column(String(32), index=True)
+    provider_message_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
 
 
@@ -308,10 +309,11 @@ class DocumentVersion(Base):
 
 class ExtractedField(Base):
     __tablename__ = "extracted_fields"
-    __table_args__ = (UniqueConstraint("document_version_id", "name"),)
+    __table_args__ = (UniqueConstraint("document_version_id", "row_index", "name"),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     document_version_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("document_versions.id", ondelete="CASCADE"), index=True)
+    row_index: Mapped[int] = mapped_column(Integer, default=0)
     name: Mapped[str] = mapped_column(String(80))
     candidate_value: Mapped[dict] = mapped_column(JSON)
     source_reference: Mapped[str] = mapped_column(String(160))

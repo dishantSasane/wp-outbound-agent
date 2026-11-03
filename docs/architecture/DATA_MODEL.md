@@ -29,7 +29,7 @@ All tables live in `app/models.py`, built on SQLAlchemy 2.0's typed `Mapped[...]
 |---|---|
 | `Project` / `PropertyOffering` | The actual sellable inventory — only offerings under a `Project` with `publish_status == PUBLISHED` and `is_displayed` can be quoted |
 | `Document` / `DocumentVersion` | Uploaded source files; every edit creates a new immutable version (checksum-deduplicated via `UniqueConstraint(developer_id, checksum_sha256)`) |
-| `ExtractedField` | Structured values pulled from a document version, flagged `has_conflict` if extraction disagrees with existing catalog data — requires human review |
+| `ExtractedField` | Structured values pulled from a document version, flagged `has_conflict` if extraction disagrees with existing catalog data — requires human review. `row_index` groups fields into one record per catalog row/table (a multi-configuration document produces multiple `row_index` groups, each reviewed/published independently) |
 | `DocumentChunk` | Text chunks with a 32-dim `pgvector` embedding and an HNSW index (`ix_document_chunks_embedding_hnsw`) for semantic search; gated by `is_approved` — unapproved chunks never surface in `knowledge_search` |
 | `CatalogPublication` | An audit-trail snapshot (`snapshot_before`/`snapshot_after` JSON) every time a document is published or rolled back |
 
@@ -38,7 +38,7 @@ All tables live in `app/models.py`, built on SQLAlchemy 2.0's typed `Mapped[...]
 | Model | Purpose |
 |---|---|
 | `InboundEvent` | One row per webhook delivery attempt — the idempotency ledger described in `MESSAGE_PIPELINE.md` |
-| `OutboxMessage` | Transport-agnostic send queue, keyed by `idempotency_key` |
+| `OutboxMessage` | Transport-agnostic send queue, keyed by `idempotency_key`. `status` moves `ACCEPTED → DELIVERED`/`FAILED` once `app/outbox.py`'s worker actually dispatches it; `provider_message_id` stores the transport's own message ID once sent |
 | `LeadSourceEvent` | Same idempotency pattern but for inbound *leads* (website forms, Google Sheets fixtures, Meta Lead Ads) via `app/connectors.py` |
 | `OperationalAlert` | Ops-facing alerts (e.g. "follow-up blocked by missing consent"), with `delivered_at` tracked separately from `created_at` so email delivery can be retried/no-op independently of the business event |
 

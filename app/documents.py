@@ -56,6 +56,7 @@ class UploadInit(BaseModel):
 
 class PublishInput(BaseModel):
     expected_version: int = Field(alias="expectedVersion", ge=1)
+    row_index: int = Field(alias="rowIndex", ge=0, default=0)
     effective_at: datetime = Field(alias="effectiveAt")
 
 
@@ -70,6 +71,7 @@ class ReviewField(BaseModel):
 
 class ReviewInput(BaseModel):
     expected_version: int = Field(alias="expectedVersion", ge=1)
+    row_index: int = Field(alias="rowIndex", ge=0, default=0)
     fields: list[ReviewField] = Field(min_length=1, max_length=4)
 
 
@@ -95,14 +97,11 @@ def _detect(filename: str, content: bytes) -> str | None:
     return None
 
 
-def _extract_csv(content: bytes) -> tuple[str, list[tuple[str, object, str]]]:
-    text = content.decode("utf-8")
-    rows = list(csv.DictReader(io.StringIO(text)))
-    if not rows:
-        raise APIError(422, "EMPTY_EXTRACTION", "Document contains no extractable rows")
-    row = rows[0]
-    required = {"configuration", "price_min_inr", "carpet_area_sqft", "possession"}
-    if not required.issubset(row):
+REQUIRED_FIELDS = {"configuration", "price_min_inr", "carpet_area_sqft", "possession"}
+
+
+def _validate_row(row: dict, row_label: str) -> list[tuple[str, object, str]]:
+    if not REQUIRED_FIELDS.issubset(row) or row.get("configuration") in (None, ""):
         raise APIError(422, "INVALID_CATALOG_DOCUMENT", "CSV catalog columns are incomplete")
     try:
         values = {
@@ -113,10 +112,43 @@ def _extract_csv(content: bytes) -> tuple[str, list[tuple[str, object, str]]]:
         }
     except (TypeError, ValueError) as exc:
         raise APIError(422, "INVALID_CATALOG_DOCUMENT", "CSV catalog values are invalid") from exc
-    return text, [(name, value, f"CSV row 2, column {name}") for name, value in values.items()]
+    return [(name, value, f"{row_label}, column {name}") for name, value in values.items()]
 
 
-def _extract_structured(content: bytes, mime_type: str) -> tuple[str, list[tuple[str, object, str]]]:
+def _extract_csv(content: bytes) -> tuple[str, list[list[tuple[str, object, str]]]]:
+    """Returns the raw text plus one record (list of fields) per data row — a catalog
+    with several unit configurations in one file produces several records, not one."""
+    text = content.decode("utf-8")
+    rows = list(csv.DictReader(io.StringIO(text)))
+    if not rows:
+        raise APIError(422, "EMPTY_EXTRACTION", "Document contains no extractable rows")
+    records = [_validate_row(row, f"CSV row {index + 2}") for index, row in enumerate(rows)]
+    return text, records
+
+
+def _extract_tables(tables, text: str) -> list[list[tuple[str, object, str]]]:
+    records: list[list[tuple[str, object, str]]] = []
+    for table_index, table in enumerate(tables):
+        rows = [[cell.text for cell in row.cells] for row in table.rows]
+        if len(rows) < 2:
+            continue
+        output = io.StringIO()
+        csv.writer(output).writerows(rows)
+        try:
+            _, table_records = _extract_csv(output.getvalue().encode())
+        except APIError:
+            continue  # not every table in a DOCX is a catalog table; skip ones that don't parse as one
+        for record in table_records:
+            records.append([(name, value, f"DOCX table {table_index + 1}, {source}") for name, value, source in record])
+    if not records:
+        raise APIError(422, "INVALID_CATALOG_DOCUMENT", "DOCX must contain at least one catalog table")
+    return records
+
+
+def _extract_structured(content: bytes, mime_type: str) -> tuple[str, list[list[tuple[str, object, str]]]]:
+    """Returns (raw_text, records). `records` is empty for PDFs — free text from a PDF is
+    never trusted enough to auto-populate a price; an approver enters fields manually in
+    review() instead (see MANUAL_MAPPING_REQUIRED-era behavior, now a non-fatal path)."""
     if mime_type == "text/csv":
         return _extract_csv(content)
     stream = io.BytesIO(content)
@@ -131,20 +163,38 @@ def _extract_structured(content: bytes, mime_type: str) -> tuple[str, list[tuple
     if mime_type.endswith("wordprocessingml.document"):
         doc = DocxDocument(stream)
         text = "\n".join(p.text for p in doc.paragraphs if p.text.strip())
-        if doc.tables:
-            rows = [[cell.text for cell in row.cells] for row in doc.tables[0].rows]
-            output = io.StringIO()
-            csv.writer(output).writerows(rows)
-            _, fields = _extract_csv(output.getvalue().encode())
-            return text or output.getvalue(), fields
-        raise APIError(422, "INVALID_CATALOG_DOCUMENT", "DOCX must contain a catalog table")
+        if not doc.tables:
+            raise APIError(422, "INVALID_CATALOG_DOCUMENT", "DOCX must contain a catalog table")
+        records = _extract_tables(doc.tables, text)
+        return text or "", records
     if mime_type == "application/pdf":
         reader = PdfReader(stream)
         text = "\n".join(page.extract_text() or "" for page in reader.pages).strip()
         if not text:
             raise APIError(422, "EMPTY_EXTRACTION", "PDF contains no extractable text")
-        raise APIError(422, "MANUAL_MAPPING_REQUIRED", "PDF text requires reviewed field mapping before publication")
+        return text, []
     raise APIError(422, "EXTRACTION_UNAVAILABLE", "Document extraction is unavailable")
+
+
+def _chunk_text(text: str, max_chars: int = 1500) -> list[str]:
+    """Splits long text on paragraph boundaries into bounded windows, so a 500-page PDF
+    produces many independently-searchable chunks instead of one undifferentiated blob
+    whose embedding would dilute to meaninglessness."""
+    paragraphs = [p for p in text.split("\n") if p.strip()]
+    if not paragraphs:
+        return [text] if text.strip() else []
+    chunks: list[str] = []
+    current = ""
+    for paragraph in paragraphs:
+        candidate = f"{current}\n{paragraph}" if current else paragraph
+        if current and len(candidate) > max_chars:
+            chunks.append(current)
+            current = paragraph
+        else:
+            current = candidate
+    if current:
+        chunks.append(current)
+    return chunks
 
 
 @router.post("/documents/upload-init", status_code=201)
@@ -176,7 +226,7 @@ async def upload_content_async(document_id: uuid.UUID, request: Request, user: U
     if db.scalar(select(DocumentVersion.id).where(DocumentVersion.developer_id == user.developer_id,
                                                   DocumentVersion.checksum_sha256 == checksum)):
         raise APIError(409, "DUPLICATE_DOCUMENT", "This document content already exists")
-    text, fields = _extract_structured(content, detected)
+    text, records = _extract_structured(content, detected)
     version_number = item.current_version + 1
     key = f"{user.developer_id}/{item.id}/v{version_number}-{checksum[:16]}"
     storage.put(key, content)
@@ -185,12 +235,16 @@ async def upload_content_async(document_id: uuid.UUID, request: Request, user: U
                               size_bytes=len(content), extracted_text=text)
     db.add(version)
     db.flush()
-    for name, value, source in fields:
-        db.add(ExtractedField(document_version_id=version.id, name=name, candidate_value={"value": value}, source_reference=source))
+    for row_index, record in enumerate(records):
+        for name, value, source in record:
+            db.add(ExtractedField(document_version_id=version.id, row_index=row_index, name=name,
+                                  candidate_value={"value": value}, source_reference=source))
     item.current_version = version_number
     item.status = "STAGED"
     db.commit()
-    return {"data": {"id": str(item.id), "version": version_number, "status": item.status, "checksum": checksum},
+    return {"data": {"id": str(item.id), "version": version_number, "status": item.status, "checksum": checksum,
+                     "rowCount": len(records),
+                     "requiresManualEntry": not records},
             "requestId": request.state.request_id}
 
 
@@ -201,10 +255,17 @@ def extraction(document_id: uuid.UUID, request: Request, user: User = Depends(re
                                                        DocumentVersion.version == item.current_version))
     if version is None:
         raise APIError(409, "UPLOAD_INCOMPLETE", "Document content has not been uploaded")
-    fields = db.scalars(select(ExtractedField).where(ExtractedField.document_version_id == version.id).order_by(ExtractedField.name)).all()
+    fields = db.scalars(select(ExtractedField).where(ExtractedField.document_version_id == version.id)
+                        .order_by(ExtractedField.row_index, ExtractedField.name)).all()
+    rows: dict[int, list] = {}
+    for f in fields:
+        rows.setdefault(f.row_index, []).append(
+            {"name": f.name, "candidateValue": f.candidate_value["value"],
+             "sourceReference": f.source_reference, "hasConflict": f.has_conflict}
+        )
     return {"data": {"documentId": str(item.id), "version": version.version,
-                     "fields": [{"name": f.name, "candidateValue": f.candidate_value["value"],
-                                 "sourceReference": f.source_reference, "hasConflict": f.has_conflict} for f in fields]},
+                     "requiresManualEntry": not fields,
+                     "rows": [{"rowIndex": index, "fields": rows[index]} for index in sorted(rows)]},
             "requestId": request.state.request_id}
 
 
@@ -236,17 +297,23 @@ def review(document_id: uuid.UUID, payload: ReviewInput, request: Request,
         raise APIError(409, "STALE_DOCUMENT_VERSION", "Document version changed; refresh before reviewing")
     version = db.scalar(select(DocumentVersion).where(DocumentVersion.document_id == item.id,
                                                        DocumentVersion.version == item.current_version))
-    existing = {f.name: f for f in db.scalars(select(ExtractedField).where(ExtractedField.document_version_id == version.id)).all()}
+    existing = {f.name: f for f in db.scalars(select(ExtractedField)
+                .where(ExtractedField.document_version_id == version.id,
+                       ExtractedField.row_index == payload.row_index)).all()}
     for proposed in payload.fields:
-        field = existing.get(proposed.name)
-        if field is None:
-            raise APIError(422, "UNKNOWN_EXTRACTED_FIELD", "Review contains an unknown field")
         value = proposed.value
         if proposed.name in {"price_min_inr", "carpet_area_sqft"}:
             if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
                 raise APIError(422, "INVALID_FIELD_VALUE", f"{proposed.name} must be a positive integer")
         elif not isinstance(value, str) or not value.strip():
             raise APIError(422, "INVALID_FIELD_VALUE", f"{proposed.name} must be non-empty text")
+        field = existing.get(proposed.name)
+        if field is None:
+            # No pre-existing candidate for this name at this row — the manual-entry path
+            # (e.g. a PDF, where nothing was auto-extracted). An approver types it in instead.
+            field = ExtractedField(document_version_id=version.id, row_index=payload.row_index,
+                                   name=proposed.name, source_reference="Manually entered during review")
+            db.add(field)
         field.candidate_value = {"value": value}
         field.reviewed_by_user_id = user.id
         field.has_conflict = False
@@ -280,10 +347,11 @@ def publish(document_id: uuid.UUID, payload: PublishInput, request: Request,
         raise APIError(409, "STALE_DOCUMENT_VERSION", "Document version changed; refresh before publishing")
     version = db.scalar(select(DocumentVersion).where(DocumentVersion.document_id == item.id,
                                                        DocumentVersion.version == item.current_version))
-    fields = db.scalars(select(ExtractedField).where(ExtractedField.document_version_id == version.id)).all()
-    if not fields or any(field.has_conflict for field in fields):
-        raise APIError(409, "UNRESOLVED_EXTRACTION", "All extracted fields must be conflict-free")
+    fields = db.scalars(select(ExtractedField).where(ExtractedField.document_version_id == version.id,
+                                                      ExtractedField.row_index == payload.row_index)).all()
     values = {field.name: field.candidate_value["value"] for field in fields}
+    if not REQUIRED_FIELDS.issubset(values) or any(field.has_conflict for field in fields):
+        raise APIError(409, "UNRESOLVED_EXTRACTION", "All extracted fields must be conflict-free")
     offering = db.scalar(select(PropertyOffering).where(PropertyOffering.project_id == item.project_id,
                                                          PropertyOffering.configuration == values["configuration"]))
     if offering is None:
@@ -300,11 +368,16 @@ def publish(document_id: uuid.UUID, payload: PublishInput, request: Request,
                                            DocumentChunk.project_id == item.project_id,
                                            DocumentChunk.is_approved.is_(True))
                .values(is_approved=False))
-    db.add(DocumentChunk(developer_id=user.developer_id, project_id=item.project_id,
-                         document_version_id=version.id, text=version.extracted_text,
-                         content_hash=hashlib.sha256(version.extracted_text.encode()).hexdigest(),
-                         is_approved=True, source_reference=f"{item.filename} v{version.version}",
-                         embedding=_embedding(version.extracted_text)))
+    chunks = _chunk_text(version.extracted_text) or [version.extracted_text]
+    for chunk_index, chunk_text in enumerate(chunks):
+        source = f"{item.filename} v{version.version}"
+        if len(chunks) > 1:
+            source += f" (part {chunk_index + 1}/{len(chunks)})"
+        db.add(DocumentChunk(developer_id=user.developer_id, project_id=item.project_id,
+                             document_version_id=version.id, text=chunk_text,
+                             content_hash=hashlib.sha256(chunk_text.encode()).hexdigest(),
+                             is_approved=True, source_reference=source,
+                             embedding=_embedding(chunk_text)))
     item.status = "PUBLISHED"
     db.add(AuditEvent(developer_id=user.developer_id, actor_user_id=user.id, action="DOCUMENT_PUBLISHED",
                       subject_type="DOCUMENT", subject_id=str(item.id), request_id=request.state.request_id))

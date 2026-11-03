@@ -25,6 +25,8 @@ if settings.database_url.startswith("sqlite"):
     engine_options.update(
         connect_args={"check_same_thread": False}, poolclass=StaticPool
     )
+else:
+    engine_options.update(pool_size=settings.db_pool_size, max_overflow=settings.db_max_overflow)
 
 engine = create_engine(settings.database_url, **engine_options)
 

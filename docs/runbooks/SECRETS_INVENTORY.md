@@ -24,6 +24,7 @@ Names only — no values are recorded here or anywhere in source control. Set re
 | `APP_GOOGLE_OAUTH_CLIENT_ID` / `APP_GOOGLE_OAUTH_CLIENT_SECRET` | Production login (Google OAuth) credentials for this developer | required in production; `/login.html`'s "Sign in with Google" returns `503 OAUTH_NOT_CONFIGURED` until set |
 | `APP_APP_BASE_URL` | This deployment's own public HTTPS origin (e.g. `https://client.example.com`), used to build the OAuth redirect URI | required in production alongside the OAuth client credentials |
 | `APP_OAUTH_SESSION_HOURS` | How long an OAuth-issued session lasts before re-login is required (1–24) | optional, defaults to 8 |
+| `APP_DB_POOL_SIZE` / `APP_DB_MAX_OVERFLOW` | PostgreSQL connection pool sizing (`app/database.py`) | optional, defaults to 10/20; raise for higher webhook throughput |
 
 ## Pending — not yet modeled as settings, required before enabling the feature
 

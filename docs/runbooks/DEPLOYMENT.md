@@ -12,6 +12,7 @@ Standard model: one dedicated backend + PostgreSQL + object storage + secrets pe
 6. Create the first `DEVELOPER_ADMIN` user directly in the database with their real email set and `token_hash=NULL` (no self-registration exists — see `CLIENT_SETUP_AND_RENDER_DEPLOY.pdf` Section 2.4 for the exact snippet). Set `APP_GOOGLE_OAUTH_CLIENT_ID`/`APP_GOOGLE_OAUTH_CLIENT_SECRET`/`APP_APP_BASE_URL` so they can sign in with Google on first login — the account only authenticates, it does not self-provision; a `User` row with their email must already exist.
 7. Serve `dist/` (static) and the FastAPI app behind TLS. The dashboard's `api()` helper assumes same-origin `/api/v1/*` — put both behind one HTTPS host/reverse proxy.
 8. Point webhook URLs (website signing endpoint, Meta once credentials exist) at this developer's dedicated host — never a shared gateway.
+9. **Schedule the background jobs — the app does not run them itself.** `app/outbox_cli.py` must run roughly every minute or outbound WhatsApp replies are accepted into the database and never actually sent (see `app/outbox.py`'s docstring). `app/alerts_cli.py` and `app/retention_cli.py` should run on a schedule too (every few minutes, and daily, respectively). This repo provides the jobs, not the scheduler — wire each as a cron/systemd timer/managed scheduled job per developer.
 
 ## Rollback
 
