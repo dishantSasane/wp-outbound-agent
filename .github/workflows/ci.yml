@@ -27,6 +27,7 @@ jobs:
       APP_DEVELOPMENT_AUTH_TOKEN: ci-admin-token
       APP_DEVELOPMENT_ADVISOR_TOKEN: ci-advisor-token
       APP_TENANT_SLUG: aster-living
+      APP_LOCAL_INSECURE_COOKIE: "true"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

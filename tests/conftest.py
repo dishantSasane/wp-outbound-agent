@@ -5,6 +5,7 @@ os.environ.setdefault("APP_DATABASE_URL", "sqlite+pysqlite:///:memory:")
 os.environ.setdefault("APP_DEVELOPMENT_AUTH_TOKEN", "test-admin-token")
 os.environ.setdefault("APP_DEVELOPMENT_ADVISOR_TOKEN", "test-advisor-token")
 os.environ.setdefault("APP_TENANT_SLUG", "aster-living")
+os.environ.setdefault("APP_LOCAL_INSECURE_COOKIE", "true")
 
 import pytest
 from fastapi.testclient import TestClient

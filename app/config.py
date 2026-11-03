@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     tenant_slug: str = Field(default="aster-living", pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
     development_auth_token: str | None = None
     development_advisor_token: str | None = None
+    local_insecure_cookie: bool = False
     allowed_hosts: list[str] = ["localhost", "127.0.0.1", "testserver"]
     simulator_messages_per_minute: int = Field(default=30, ge=1, le=300)
     storage_root: str = ".local/private-objects"

@@ -151,7 +151,7 @@ def development_login(
         "breakpoint_session",
         payload.token,
         httponly=True,
-        secure=False,
+        secure=not settings.local_insecure_cookie,
         samesite="strict",
         max_age=8 * 60 * 60,
         path="/",

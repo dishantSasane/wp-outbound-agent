@@ -1,0 +1,29 @@
+databases:
+  - name: breakpoint-demo-db
+    plan: free
+    postgresMajorVersion: "17"
+
+services:
+  - type: web
+    name: breakpoint-demo
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/v1/health
+    envVars:
+      - key: APP_ENVIRONMENT
+        value: local
+      - key: APP_DATABASE_URL
+        fromDatabase:
+          name: breakpoint-demo-db
+          property: connectionString
+      - key: APP_TENANT_SLUG
+        value: demo-client
+      - key: APP_DEVELOPMENT_AUTH_TOKEN
+        generateValue: true
+      - key: APP_DEVELOPMENT_ADVISOR_TOKEN
+        generateValue: true
+      - key: APP_ALLOWED_HOSTS
+        value: '["breakpoint-demo.onrender.com"]'
+      - key: APP_STORAGE_ROOT
+        value: .local/private-objects

@@ -3,7 +3,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import re
+import time
 import uuid
+
+META_MESSAGE_MAX_AGE_SECONDS = 3600  # ponytail: generous window, widen if Meta's own retry delays exceed this
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import PlainTextResponse
@@ -78,6 +81,8 @@ async def website_event(request: Request, db: Session = Depends(get_db)):
     except Exception as exc:
         raise APIError(422, "INVALID_LEAD_EVENT", "Lead event payload is invalid") from exc
     developer = db.scalar(select(DeveloperConfig).where(DeveloperConfig.slug == settings.tenant_slug))
+    if developer is None:
+        raise APIError(503, "CONNECTOR_NOT_CONFIGURED", "Tenant is not configured")
     canonical = payload.model_dump_json(by_alias=True, exclude_none=True).encode()
     event, replayed = _ingest(db, developer.id, "WEBSITE", payload, hashlib.sha256(canonical).hexdigest())
     return {"data": {"eventId": str(event.id), "status": event.status, "replayed": replayed},
@@ -130,9 +135,18 @@ async def receive_meta_whatsapp(request: Request, db: Session = Depends(get_db))
     except (KeyError, TypeError, ValueError) as exc:
         raise APIError(422, "INVALID_META_WEBHOOK", "Meta webhook payload is invalid") from exc
     developer = db.scalar(select(DeveloperConfig).where(DeveloperConfig.slug == settings.tenant_slug))
+    if developer is None:
+        raise APIError(503, "CONNECTOR_NOT_CONFIGURED", "Tenant is not configured")
     accepted = []
+    now = time.time()
     for message in messages:
         if message.get("type") != "text" or not isinstance(message.get("text", {}).get("body"), str):
+            continue
+        try:
+            message_ts = int(message["timestamp"])
+        except (KeyError, ValueError, TypeError):
+            message_ts = None
+        if message_ts is not None and now - message_ts > META_MESSAGE_MAX_AGE_SECONDS:
             continue
         try:
             result, replayed = process_simulator_message(
