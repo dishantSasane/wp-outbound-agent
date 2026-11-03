@@ -1,6 +1,6 @@
 # Architecture docs — start here
 
-The `docs/runbooks/` folder tells you how to **operate** this system (deploy, onboard a client, back it up, respond to incidents). This folder tells you how the code **actually works**, for anyone maintaining or extending it.
+The `docs/runbooks/` folder tells you how to **operate** this system (deploy, onboard a client, back it up, respond to incidents). This folder tells you how the code **actually works**, for anyone maintaining or extending it. For a status summary — what's verified, what's been fixed, what's still an open decision — see [`../PRODUCTION_READINESS.md`](../PRODUCTION_READINESS.md).
 
 ## Read in this order
 

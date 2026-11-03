@@ -2,7 +2,7 @@
 
 Each document below covers one narrow concern. Read them in the order listed for your scenario — don't read all of them front to back for a quick task.
 
-This index covers how to **operate** the system. For how the code itself works — architecture, data model, the message pipeline, a module-by-module tour — start at [`../architecture/README.md`](../architecture/README.md) instead.
+This index covers how to **operate** the system. For how the code itself works — architecture, data model, the message pipeline, a module-by-module tour — start at [`../architecture/README.md`](../architecture/README.md) instead. Before a real client's first go-live, see [`../PRODUCTION_READINESS.md`](../PRODUCTION_READINESS.md) for the consolidated status/checklist.
 
 ## What each document is for
 
