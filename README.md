@@ -6,7 +6,7 @@ A developer-specific WhatsApp property enquiry platform with a FastAPI/PostgreSQ
 Home, Leads, WhatsApp Inbox, Site Visits, Properties, Documents, Document Review, Media Library, WhatsApp Assistant, Follow-ups, Reports, Team & Settings. The last screen groups team, connections and business settings. Lead and property details are accessible drawers; scheduling and uploading are guided dialogs.
 
 ## Running
-Follow [`docs/runbooks/LOCAL_SETUP.md`](docs/runbooks/LOCAL_SETUP.md). FastAPI serves both `/api/v1/*` and the buildless `dist/` dashboard. The default dashboard mode is connected and requires the local/test login exchange; append `?demo=1` only for the explicit offline design preview.
+Follow [`docs/runbooks/LOCAL_SETUP.md`](docs/runbooks/LOCAL_SETUP.md) for local dev. For deploying a new client or a demo, start at [`docs/runbooks/README.md`](docs/runbooks/README.md), which maps every runbook to the scenario it covers. FastAPI serves both `/api/v1/*` and the buildless `dist/` dashboard. The default dashboard mode is connected and requires the local/test login exchange; append `?demo=1` only for the explicit offline design preview.
 
 ## Data boundary
 Connected mode hydrates tenant-scoped teams, projects, documents, conversations/messages, visits, media and follow-ups from authenticated APIs and does not persist business data in browser storage. `dist/data.js` and localStorage are used only in explicit `?demo=1` mode. Connected-mode controls without an implemented server workflow fail visibly and never report fabricated success.

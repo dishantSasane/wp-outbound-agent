@@ -8,7 +8,7 @@ Operational companion to `11-OPERATIONS-AND-SECURITY.md`'s security baseline —
 |---|---|---|
 | Authn/session | No request reaches a protected route without `current_user` resolving a token | `app/auth.py` — enforced at the dependency, not per-route |
 | Production token hygiene | `APP_DEVELOPMENT_AUTH_TOKEN`/`APP_DEVELOPMENT_ADVISOR_TOKEN` unset | `app/config.py:reject_development_token_in_production` fails startup if violated |
-| Session cookie | `breakpoint_session` is `httponly`, `samesite=strict`; `secure=True` **must** be set once served over HTTPS in production (local dev serves `secure=False` over plain HTTP) | `app/main.py:development_login` |
+| Session cookie | `breakpoint_session` is `httponly`, `samesite=strict`, `secure=True` by default; `APP_LOCAL_INSECURE_COOKIE` must be unset/false in production — it exists only to allow plain-HTTP localhost dev | `app/main.py:development_login`, `app/config.py` |
 | Tenant isolation | Every query filters by `developer_id`/`tenant_slug` | spot-check new endpoints against `ROLE_ACCESS_MATRIX.md` and existing queries in `app/*.py` |
 | Upload validation | Extension + content-signature check, size cap, checksum dedupe | `app/documents.py:_detect`, `upload_init` |
 | Webhook signatures | Website HMAC verified on raw body before parsing; fails closed if secret absent | `app/connectors.py` |
