@@ -50,7 +50,7 @@ def test_manual_appointment_rejects_overlap_and_stale_update(client, admin_heade
     assert client.post("/api/v1/appointments", headers=admin_headers, json=body).status_code == 409
 
     appointment_id = created.json()["data"]["id"]
-    confirmed = client.patch(f"/api/v1/appointments/{appointment_id}", headers=admin_headers,
+    confirmed = client.patch(f"/api/v1/appointments/{appointment_id}", headers={"Authorization": "Bearer test-advisor-token"},
                              json={"status": "CONFIRMED", "expectedVersion": 1})
     assert confirmed.status_code == 200
     stale = client.patch(f"/api/v1/appointments/{appointment_id}", headers=admin_headers,

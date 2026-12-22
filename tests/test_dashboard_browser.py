@@ -46,7 +46,7 @@ def test_connected_dashboard_login_and_backend_hydration(live_server):
     try:
         driver.get(live_server)
         token = wait.until(lambda browser: browser.find_element(By.ID, "token"))
-        assert driver.title == "Sign in · Breakpoint Property Desk"
+        assert driver.title == "Sign in · TheBreakPoint Property Desk"
         token.send_keys("test-admin-token")
         driver.find_element(By.CSS_SELECTOR, "#login-form button").click()
 

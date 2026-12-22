@@ -232,6 +232,7 @@ class OutboxMessage(Base):
         ForeignKey("messages.id", ondelete="CASCADE"), unique=True
     )
     idempotency_key: Mapped[str] = mapped_column(String(160))
+    origin: Mapped[str] = mapped_column(String(16), default="BOT", server_default="BOT")
     transport: Mapped[str] = mapped_column(String(32))
     status: Mapped[str] = mapped_column(String(32), index=True)
     provider_message_id: Mapped[str | None] = mapped_column(String(160), nullable=True)
@@ -432,3 +433,28 @@ class OperationalAlert(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
     delivered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+
+
+class WebhookReceipt(Base):
+    __tablename__ = 'webhook_receipts'
+    __table_args__ = (UniqueConstraint('developer_id', 'provider_event_id'),)
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    developer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('developer_config.id'))
+    provider_event_id: Mapped[str] = mapped_column(String(120))
+    sender_id: Mapped[str] = mapped_column(String(40))
+    content: Mapped[str] = mapped_column(Text)
+    request_hash: Mapped[str] = mapped_column(String(64))
+    status: Mapped[str] = mapped_column(String(24), default='PENDING', index=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    received_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)
+
+
+class VisitRequest(Base):
+    __tablename__ = 'visit_requests'
+    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
+    developer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('developer_config.id'))
+    conversation_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('conversations.id'))
+    customer_note: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(24), default='REQUESTED')
+    appointment_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey('appointments.id'))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utc_now)

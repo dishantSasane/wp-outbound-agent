@@ -98,7 +98,7 @@ def advisor_message(conversation_id: uuid.UUID, payload: AdvisorMessage, request
                       retention_expires_at=utc_now() + timedelta(days=30))
     db.add(message); db.flush()
     db.add(OutboxMessage(developer_id=user.developer_id, conversation_id=conversation.id, message_id=message.id,
-                         idempotency_key=idempotency_key, transport=conversation.channel, status="ACCEPTED"))
+                         idempotency_key=idempotency_key, transport=conversation.channel, status="ACCEPTED", origin="ADVISOR"))
     conversation.version += 1
     db.commit()
     return {"data": {"messageId": str(message.id), "conversationVersion": conversation.version,
@@ -139,6 +139,8 @@ def list_appointments(request: Request, user: User = Depends(require_roles(*SALE
 @router.patch("/appointments/{appointment_id}")
 def update_appointment(appointment_id: uuid.UUID, payload: AppointmentStatus, request: Request,
                        user: User = Depends(require_roles(*SALES_ROLES)), db: Session = Depends(get_db)):
+    if payload.status == 'CONFIRMED' and 'SALES_ADVISOR' not in {role.name for role in user.roles}:
+        raise APIError(403, 'FORBIDDEN', 'Only a sales advisor can confirm a visit')
     row = db.execute(update(Appointment).where(Appointment.id == appointment_id,
                                                Appointment.developer_id == user.developer_id,
                                                Appointment.version == payload.expected_version)
@@ -190,3 +192,52 @@ def list_followups(request: Request, user: User = Depends(require_roles(*SALES_R
     return {"data": [{"id": str(item.id), "customerId": str(item.customer_id),
                       "templateName": item.template_name, "scheduledAt": item.scheduled_at.isoformat(),
                       "status": item.status} for item in items], "requestId": request.state.request_id}
+
+
+@router.get('/visit-requests')
+def visit_requests(user: User = Depends(require_roles(*SALES_ROLES)), db: Session = Depends(get_db)):
+    from app.models import VisitRequest
+    rows = db.scalars(select(VisitRequest).where(VisitRequest.developer_id == user.developer_id).order_by(VisitRequest.created_at.desc()).limit(100))
+    return {'data': [{'id': str(row.id), 'conversationId': str(row.conversation_id),
+                     'note': row.customer_note, 'status': row.status} for row in rows]}
+
+
+class VisitConfirmation(BaseModel):
+    project_id: uuid.UUID = Field(alias='projectId')
+    starts_at: datetime = Field(alias='startsAt')
+    ends_at: datetime = Field(alias='endsAt')
+
+
+@router.post('/visit-requests/{request_id}/confirm')
+def confirm_visit(request_id: uuid.UUID, payload: VisitConfirmation,
+                  user: User = Depends(require_roles('SALES_ADVISOR')), db: Session = Depends(get_db)):
+    from app.models import VisitRequest
+    row = db.scalar(select(VisitRequest).where(VisitRequest.id == request_id,
+                    VisitRequest.developer_id == user.developer_id).with_for_update())
+    if row is None:
+        raise APIError(404, 'NOT_FOUND', 'Visit request not found')
+    if row.appointment_id:
+        return {'data': {'appointmentId': str(row.appointment_id), 'status': row.status}}
+    conversation = db.get(Conversation, row.conversation_id)
+    if conversation.ownership_state != 'HUMAN_ACTIVE' or conversation.owner_user_id != user.id:
+        raise APIError(409, 'HUMAN_OWNERSHIP_REQUIRED', 'Claim this conversation first')
+    if payload.starts_at.tzinfo is None or payload.ends_at.tzinfo is None or payload.starts_at <= utc_now() or not timedelta(0) < payload.ends_at - payload.starts_at <= timedelta(hours=4):
+        raise APIError(422, 'INVALID_WINDOW', 'Provide a future timezone-aware visit window of at most four hours')
+    project = db.scalar(select(Project).where(Project.id == payload.project_id, Project.developer_id == user.developer_id, Project.publish_status == 'PUBLISHED'))
+    if not project:
+        raise APIError(404, 'NOT_FOUND', 'Published project not found')
+    # Serialize availability checks for this advisor.
+    db.scalar(select(User.id).where(User.id == user.id).with_for_update())
+    if db.scalar(select(Appointment.id).where(Appointment.assigned_user_id == user.id,
+            Appointment.status.in_(['CONFIRMED', 'PENDING_CONFIRMATION']),
+            Appointment.starts_at < payload.ends_at, Appointment.ends_at > payload.starts_at)):
+        raise APIError(409, 'APPOINTMENT_CONFLICT', 'Advisor has an overlapping visit')
+    item = Appointment(developer_id=user.developer_id, lead_id=conversation.lead_id,
+                       project_id=project.id, assigned_user_id=user.id, starts_at=payload.starts_at,
+                       ends_at=payload.ends_at, status='CONFIRMED')
+    db.add(item); db.flush()
+    row.appointment_id = item.id; row.status = 'CONFIRMED'
+    db.add(AuditEvent(developer_id=user.developer_id, actor_user_id=user.id, action='VISIT_CONFIRMED',
+                     subject_type='VISIT_REQUEST', subject_id=str(row.id), request_id=str(row.id)))
+    db.commit()
+    return {'data': {'appointmentId': str(item.id), 'status': row.status}}

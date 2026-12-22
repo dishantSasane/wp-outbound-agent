@@ -51,7 +51,7 @@ function toast(t) {
 function render() {
   const focus = document.activeElement?.id,
     selection = document.activeElement?.selectionStart;
-  app.innerHTML = `<div class="shell"><aside class="sidebar" aria-label="Main navigation"><a href="#home" class="brand"><span class="brand-mark">β</span><div><b>Breakpoint</b><small>PROPERTY DESK</small></div></a><button class="workspace-switch" data-action="workspace:settings"><span class="small-logo">A</span><span>${esc(s.company)}<small>Your property workspace</small></span>${icon("down")}</button><nav>${routes.map(([id, label, ic, group]) => `${group ? `<div class="nav-section">${group}</div>` : ""}<a href="#${id}" class="nav-link ${v.page === id ? "active" : ""}" ${v.page === id ? 'aria-current="page"' : ""} title="${label}">${icon(ic)}<span class="nav-text">${label}</span>${id === "inbox" ? '<span class="count">3</span>' : id === "review" && !s.review.published ? '<span class="count">2</span>' : ""}</a>`).join("")}</nav><div class="sidebar-bottom"><div class="help-card"><b>A little help getting started?</b><p>Your workspace, ready in a few steps.</p><a href="#" data-action="onboarding">View setup guide &nbsp; ↗</a></div><button class="profile" data-action="workspace:settings" style="width:100%;background:none;border-right:0;border-left:0;border-bottom:0;text-align:left">${avatar("Kavya Rao")}<div>Kavya Rao<small>Workspace administrator</small></div>${icon("more")}</button></div></aside><main class="main"><header class="topbar"><div class="crumb"><button class="icon-btn mobile-menu" aria-label="Toggle navigation" data-action="menu">${icon("menu")}</button><span>Workspace</span><span>/</span><b>${routes.find((r) => r[0] === v.page)[1]}</b></div><div class="top-actions"><button class="search-trigger" data-action="search">${icon("search")}Search anything <kbd>⌘ K</kbd></button><span class="demo-pill">DEMO WORKSPACE</span><button class="icon-btn" aria-label="Notifications" data-action="notifications">${icon("bell")}${s.unreadNotifications ? '<i class="notification-dot"></i>' : ""}</button><button class="icon-btn" aria-label="Account settings" data-action="workspace:settings">${avatar("Kavya Rao")}</button></div></header><div class="content">${pages[v.page](s, v)}<footer class="footer"><span>Powered by Breakpoint · Thoughtfully automated.</span><span>Sample data · No live customer activity</span></footer></div></main></div>`;
+  app.innerHTML = `<div class="shell"><aside class="sidebar" aria-label="Main navigation"><a href="#home" class="brand"><span class="brand-mark">BP</span><div><b>TheBreakPoint</b><small>PROPERTY DESK</small></div></a><button class="workspace-switch" data-action="workspace:settings"><span class="small-logo">A</span><span>${esc(s.company)}<small>Your property workspace</small></span>${icon("down")}</button><nav>${routes.map(([id, label, ic, group]) => `${group ? `<div class="nav-section">${group}</div>` : ""}<a href="#${id}" class="nav-link ${v.page === id ? "active" : ""}" ${v.page === id ? 'aria-current="page"' : ""} title="${label}">${icon(ic)}<span class="nav-text">${label}</span></a>`).join("")}</nav><div class="sidebar-bottom"><div class="help-card"><b>A little help getting started?</b><p>Your workspace, ready in a few steps.</p><a href="#" data-action="onboarding">View setup guide &nbsp; ↗</a></div><button class="profile" data-action="workspace:settings" style="width:100%;background:none;border-right:0;border-left:0;border-bottom:0;text-align:left">${avatar(s.currentUser?.displayName || "User")}<div>${esc(s.currentUser?.displayName || "User")}<small>${esc((s.currentUser?.roles || []).join(", "))}</small></div>${icon("more")}</button></div></aside><main class="main"><header class="topbar"><div class="crumb"><button class="icon-btn mobile-menu" aria-label="Toggle navigation" data-action="menu">${icon("menu")}</button><span>Workspace</span><span>/</span><b>${routes.find((r) => r[0] === v.page)[1]}</b></div><div class="top-actions"><button class="search-trigger" data-action="search">${icon("search")}Search anything <kbd>⌘ K</kbd></button><span class="demo-pill">DEMO WORKSPACE</span><button class="icon-btn" aria-label="Notifications" data-action="notifications">${icon("bell")}${s.unreadNotifications ? '<i class="notification-dot"></i>' : ""}</button><button class="icon-btn" aria-label="Account settings" data-action="workspace:settings">${avatar(s.currentUser?.displayName || "User")}</button></div></header><div class="content">${pages[v.page](s, v)}<footer class="footer"><span>Powered by Breakpoint · Thoughtfully automated.</span><span>Sample data · No live customer activity</span></footer></div></main></div>`;
   if (service.mode === "api") {
     document.querySelector(".demo-pill").textContent = "CONNECTED WORKSPACE";
     document.querySelector(".footer span:last-child").textContent =
@@ -312,6 +312,13 @@ async function action(a) {
   const [type, ...bits] = a.split(":"),
     arg = bits.join(":"),
     id = Number(arg);
+  if (type === "review-request") {
+    const request = (s.visitRequests || []).find(r => r.id === arg);
+    if (!request) throw Error("Request not found");
+    openModal("Confirm site visit", "Claim the customer's conversation in the inbox first. Only a sales advisor can confirm. Times use your browser timezone.",
+      `<form id="confirm-request-form" data-request-id="${esc(arg)}"><p>${esc(request.note)}</p><label>Property<select id="request-project">${s.properties.map(p => `<option value="${esc(p.backendId)}">${esc(p.name)}</option>`).join("")}</select></label>${field("Start", "request-start", "", "datetime-local", "required")}${field("End", "request-end", "", "datetime-local", "required")}<button type="submit" class="btn primary">Confirm visit</button></form>`);
+    return;
+  }
   const connectedOnlyDemoActions = new Set([
     "save-lead", "reschedule", "publish-review", "confirm-publish", "clarification",
     "rename-media", "archive-media", "toggle-assistant", "confirm-assistant", "save-greeting",
@@ -1002,6 +1009,13 @@ document.addEventListener("submit", async (e) => {
       throw Error("This form is unavailable in the connected workspace; no data was changed.");
     }
     switch (form.id) {
+      case "confirm-request-form": {
+        await service.confirmRequest(form.dataset.requestId, {
+          projectId: val("request-project"), startsAt: new Date(val("request-start")).toISOString(),
+          endsAt: new Date(val("request-end")).toISOString(),
+        });
+        s = service.get(); closeModal(); render(); toast("Visit confirmed by advisor"); break;
+      }
       case "message-form": {
         const text = val("message").trim();
         if (!text) return;

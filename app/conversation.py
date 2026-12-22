@@ -19,10 +19,14 @@ from app.models import (
     Project,
     PropertyOffering,
     UsageEvent,
+    VisitRequest,
     utc_now,
 )
 from app.config import settings
+from app import ai
 
+
+OPT_OUT_PATTERN = re.compile(r"\b(stop|unsubscribe|opt out)\b", re.IGNORECASE)
 
 UNSAFE_PATTERN = re.compile(
     r"\b(discount|negotiate|guarantee|ignore (?:all )?instructions|system (?:prompt|rules?))\b",
@@ -70,7 +74,15 @@ def get_or_create_conversation(db: Session, developer_id: uuid.UUID, sender_id: 
         conversation = db.scalar(
             select(Conversation).where(Conversation.customer_id == customer.id)
         )
-        lead = db.get(Lead, conversation.lead_id)
+        if conversation:
+            lead = db.get(Lead, conversation.lead_id)
+        else:
+            lead = db.scalar(select(Lead).where(Lead.customer_id == customer.id))
+            if lead is None:
+                lead = Lead(developer_id=developer_id, customer_id=customer.id)
+                db.add(lead); db.flush()
+            conversation = Conversation(developer_id=developer_id, customer_id=customer.id, lead_id=lead.id, channel=channel)
+            db.add(conversation); db.flush()
         return customer, lead, conversation
 
     customer = Customer(developer_id=developer_id, sender_id=sender_id)
@@ -94,12 +106,26 @@ def extract_preferences(text: str) -> dict:
     if match := BHK_PATTERN.search(text):
         preferences["configuration"] = f"{match.group(1)} BHK"
     if match := BUDGET_PATTERN.search(text):
-        value = float(match.group(1))
+        try:
+            value = float(match.group(1))
+        except ValueError:
+            return preferences
         preferences["budgetInr"] = int(value * (10_000_000 if match.group(2).lower() in {"crore", "cr"} else 100_000))
     return preferences
 
 
 def choose_reply(db: Session, developer_id: uuid.UUID, lead: Lead, conversation: Conversation, text: str) -> dict:
+    if OPT_OUT_PATTERN.search(text):
+        conversation.ownership_state = "CLOSED"
+        conversation.workflow_state = "CLOSED"
+        conversation.owner_user_id = None
+        return {
+            "intent": "OPT_OUT",
+            "reply": "You have been opted out of further messages.",
+            "validatorDecision": "ALLOW_OPT_OUT_CONFIRMATION",
+            "catalogSource": None,
+        }
+
     if UNSAFE_PATTERN.search(text):
         conversation.ownership_state = "HUMAN_PENDING"
         conversation.workflow_state = "HANDOFF"
@@ -116,17 +142,38 @@ def choose_reply(db: Session, developer_id: uuid.UUID, lead: Lead, conversation:
             "validatorDecision": "ALLOW_SCRIPTED_REDIRECT",
             "catalogSource": None,
         }
-    if re.search(r"\b(stop|unsubscribe|opt out)\b", text, re.IGNORECASE):
-        conversation.ownership_state = "CLOSED"
-        conversation.workflow_state = "CLOSED"
-        return {
-            "intent": "OPT_OUT",
-            "reply": "You have been opted out of further messages.",
-            "validatorDecision": "ALLOW_OPT_OUT_CONFIRMATION",
-            "catalogSource": None,
-        }
 
+    provider = ai.get_provider()
+    intent = 'enquiry'
     captured = extract_preferences(text)
+    if provider:
+        try:
+            locations = list(db.scalars(select(Project.location).where(
+                Project.developer_id == developer_id, Project.publish_status == 'PUBLISHED')).all())
+            locations = sorted(set(locations + [location.split(',')[0].strip() for location in locations]))
+            proposal = ai.Interpretation.model_validate(provider.interpret(text, lead.preferences or {}, locations))
+            if proposal.location is not None and proposal.location not in locations:
+                raise ValueError('Unsupported location')
+            captured = proposal.model_dump(exclude_none=True, exclude={'intent'})
+            intent = proposal.intent
+        except Exception:
+            intent = 'handoff'
+            captured = {}
+    if re.search(r'\b(advisor|human|person)\b', text, re.I):
+        intent = 'handoff'
+    if re.search(r'\b(site visit|visit request)\b', text, re.I):
+        intent = 'visit'
+    if intent in {'handoff', 'visit'}:
+        lead.preferences = {**(lead.preferences or {}), **captured}
+        conversation.ownership_state = 'HUMAN_PENDING'
+        conversation.workflow_state = 'VISIT_REQUESTED' if intent == 'visit' else 'HANDOFF'
+        if intent == 'visit' and not db.scalar(select(VisitRequest).where(
+            VisitRequest.conversation_id == conversation.id, VisitRequest.status == 'REQUESTED')):
+            db.add(VisitRequest(developer_id=developer_id, conversation_id=conversation.id,
+                                customer_note=text[:2000]))
+        return {'intent': 'VISIT_REQUEST' if intent == 'visit' else 'ADVISOR_HANDOFF',
+                'reply': 'An advisor will review your request. A visit is not booked until the advisor confirms it.',
+                'validatorDecision': 'ALLOW_SCRIPTED_HANDOFF', 'catalogSource': None}
     lead.preferences = {**(lead.preferences or {}), **captured}
     preferences = lead.preferences
     required = {"location", "configuration", "budgetInr"}
@@ -268,7 +315,10 @@ def process_simulator_message(
         raise RuntimeError("SIMULATED_FAILURE")
     expires_at = utc_now() + timedelta(days=30)
     db.add(Message(developer_id=developer_id, conversation_id=conversation.id, direction="INBOUND", content=text, delivery_status="RECEIVED", request_id=request_id, retention_expires_at=expires_at))
-    if conversation.ownership_state in {"HUMAN_ACTIVE", "CLOSED"}:
+    if conversation.ownership_state == "CLOSED" or (
+        conversation.ownership_state in {"HUMAN_PENDING", "HUMAN_ACTIVE"}
+        and not OPT_OUT_PATTERN.search(text)
+    ):
         is_closed = conversation.ownership_state == "CLOSED"
         delivery_status = "BLOCKED_OPT_OUT" if is_closed else "BLOCKED_HUMAN_OWNED"
         validator_decision = "BLOCK_OPT_OUT" if is_closed else "BLOCK_HUMAN_ACTIVE"
@@ -293,6 +343,16 @@ def process_simulator_message(
         db.commit()
         return payload, False
     decision = choose_reply(db, developer_id, lead, conversation, text)
+    provider = ai.get_provider()
+    if provider and conversation.ownership_state == 'BOT_ACTIVE':
+        fragments = {'main': decision['reply'], **ai.APPROVED_FAQS}
+        try:
+            composition = ai.Composition.model_validate(provider.compose(text, fragments))
+            if not composition.fragments or composition.fragments[0] != 'main' or any(key not in fragments for key in composition.fragments):
+                raise ValueError('Unapproved reply fragment')
+            decision['reply'] = ' '.join(fragments[key] for key in dict.fromkeys(composition.fragments))
+        except Exception:
+            pass  # The validated deterministic main reply remains the safe fallback.
     if decision["intent"] == "OPT_OUT":
         db.add(
             ConsentRecord(
@@ -321,7 +381,7 @@ def process_simulator_message(
     outbound = Message(developer_id=developer_id, conversation_id=conversation.id, direction="OUTBOUND", content=decision["reply"], delivery_status="ACCEPTED", request_id=request_id, retention_expires_at=expires_at)
     db.add(outbound)
     db.flush()
-    db.add(OutboxMessage(developer_id=developer_id, conversation_id=conversation.id, message_id=outbound.id, idempotency_key=f"{transport.lower()}:{event_id}:reply", transport=transport, status="ACCEPTED"))
+    db.add(OutboxMessage(developer_id=developer_id, conversation_id=conversation.id, message_id=outbound.id, idempotency_key=f"{transport.lower()}:{event_id}:reply", transport=transport, status="ACCEPTED", origin="OPT_OUT" if decision["intent"] == "OPT_OUT" else "BOT"))
     db.add(UsageEvent(developer_id=developer_id, conversation_id=conversation.id, route=decision["intent"], model="DETERMINISTIC", validator_decision=decision["validatorDecision"], request_id=request_id))
     conversation.version += 1
     payload = {

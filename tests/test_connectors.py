@@ -78,6 +78,9 @@ def test_meta_whatsapp_webhook_verifies_signature_and_replays(client, monkeypatc
     assert replay.status_code == 202
     assert replay.json()["data"]["accepted"][0]["replayed"] is True
     with Session(engine) as db:
+        from app.worker import process_receipts
+        process_receipts(db)
+        process_receipts(db)
         assert db.scalar(select(func.count()).select_from(InboundEvent)) == 1
         assert db.scalar(select(func.count()).select_from(OutboxMessage)) == 1
         assert db.scalar(select(ConsentRecord.provenance)) == "META_INBOUND_CUSTOMER_MESSAGE"

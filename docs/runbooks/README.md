@@ -50,3 +50,27 @@ Read in this order — each step depends on the one before it:
 - **Monitoring/dashboards.** `SECURITY_OPERATIONS.md` names the diagnostics that should be visible (queue lag, webhook failures, etc.) but says plainly these aren't built as dashboards yet. No runbook can cover operating something that doesn't exist yet — this is tracked as future M8+ work, not a missing doc.
 
 Everything else needed to understand and operate the current codebase is covered above.
+
+### STOP and handoff delivery boundary
+
+STOP, unsubscribe, and opt out take precedence over normal conversation, including
+while an advisor owns the chat. They close the conversation, clear ownership, and
+record revoked WhatsApp consent. The one-time opt-out acknowledgement is explicitly
+marked `OPT_OUT`; replayed inbound events do not enqueue another acknowledgement.
+Already closed chats remain silent. Both pending and active human handoff pause
+normal bot response generation.
+
+Immediately before dispatch, the worker refreshes ownership and reads current
+consent. Normal sends require active consent and an open conversation; bot sends
+also require `BOT_ACTIVE`. Suppressed rows and messages receive `BLOCKED_OPT_OUT`
+or `BLOCKED_HUMAN_OWNED` and are not automatically revived on release. Advisor
+messages are explicitly marked `ADVISOR`. Legacy outbox rows default to `BOT`, so
+legacy advisor replies may be suppressed after migration and require operator review.
+The opt-out acknowledgement is the sole consent/ownership exception. A handoff
+acknowledgement queued as a bot reply is also suppressed while handoff is pending.
+
+This is a last-moment policy check, not an atomic transaction with Meta. A STOP or
+claim committed after that check can race with dispatch. Once a send has been
+submitted to Meta, it cannot be recalled; it may arrive after STOP or takeover.
+Worker claiming, uncertain-send reconciliation, and concurrent inbound serialization
+remain separate work. No exactly-once delivery guarantee is implied.

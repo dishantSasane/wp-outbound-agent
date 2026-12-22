@@ -1,32 +1,9 @@
 import { seed } from "./data.js";
 
-const demoMode = new URLSearchParams(location.search).get("demo") === "1";
+const demoMode = false;
 const key = "breakpoint-property-desk-v1";
-let state;
-if (demoMode) {
-  try {
-    state = JSON.parse(localStorage.getItem(key)) || structuredClone(seed);
-  } catch {
-    state = structuredClone(seed);
-  }
-} else {
-  state = structuredClone(seed);
-  Object.assign(state, {
-    runtimeMode: "api",
-    leads: [],
-    properties: [],
-    documents: [],
-    visits: [],
-    media: [],
-    followups: [],
-    team: [],
-    chats: {},
-    handled: {},
-    conversationRefs: {},
-    appointmentRefs: {},
-    reports: { enquiries: 0, qualified: 0, visits: 0 },
-  });
-}
+try { localStorage.removeItem(key); } catch {}
+let state = { ...structuredClone(seed), runtimeMode: "api", conversationRefs: {}, appointmentRefs: {}, visitRequests: [] };
 
 async function api(path, options = {}) {
   const response = await fetch(`/api/v1${path}`, {
@@ -52,6 +29,7 @@ async function hydrate() {
   const conversations = await api("/conversations");
   const projects = await api("/projects");
   const appointments = await api("/appointments");
+  state.visitRequests = (await api("/visit-requests")).data;
   const media = await api("/media");
   const followups = await api("/followups");
   state.currentUser = me.data;
@@ -134,6 +112,7 @@ async function hydrate() {
         : "To be confirmed",
       source: conversation.source || "WhatsApp",
       status: conversation.workflowState,
+      ownershipState: conversation.ownershipState,
       rep: "Unassigned",
       activity: "Recent",
       location: preferences.location || "To be confirmed",
@@ -214,6 +193,10 @@ export const service = {
   mode: demoMode ? "demo" : "api",
   ready: hydrate(),
   get: () => state,
+  async confirmRequest(id, payload) {
+    await api(`/visit-requests/${id}/confirm`, {method: "POST", body: JSON.stringify(payload)});
+    await hydrate();
+  },
   save() {
     if (demoMode)
       try {

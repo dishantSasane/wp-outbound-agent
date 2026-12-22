@@ -137,29 +137,17 @@ async def receive_meta_whatsapp(request: Request, db: Session = Depends(get_db))
     developer = db.scalar(select(DeveloperConfig).where(DeveloperConfig.slug == settings.tenant_slug))
     if developer is None:
         raise APIError(503, "CONNECTOR_NOT_CONFIGURED", "Tenant is not configured")
+    from app.worker import persist_receipt
     accepted = []
-    now = time.time()
     for message in messages:
-        if message.get("type") != "text" or not isinstance(message.get("text", {}).get("body"), str):
+        if message.get("type") != "text":
             continue
-        try:
-            message_ts = int(message["timestamp"])
-        except (KeyError, ValueError, TypeError):
-            message_ts = None
-        if message_ts is not None and now - message_ts > META_MESSAGE_MAX_AGE_SECONDS:
-            continue
-        try:
-            result, replayed = process_simulator_message(
-                db,
-                developer.id,
-                "+" + str(message["from"]).lstrip("+"),
-                str(message["id"]),
-                message["text"]["body"],
-                request.state.request_id,
-                transport="META_CLOUD",
-            )
-        except (KeyError, ValueError) as exc:
-            db.rollback()
-            raise APIError(422, "INVALID_META_MESSAGE", "Meta message is invalid") from exc
-        accepted.append({"providerMessageId": message["id"], "conversationId": result["conversationId"], "replayed": replayed})
+        event_id = message.get("id")
+        sender = "+" + str(message.get("from", "")).lstrip("+")
+        content = message.get("text", {}).get("body")
+        if not isinstance(event_id, str) or not 1 <= len(event_id) <= 120 or not PHONE.fullmatch(sender) or not isinstance(content, str) or not 1 <= len(content) <= 4096:
+            raise APIError(422, "INVALID_META_MESSAGE", "Invalid text message")
+        receipt, replayed = persist_receipt(db, developer.id, event_id, sender, content)
+        accepted.append({"providerMessageId": event_id, "receiptId": str(receipt.id), "replayed": replayed})
+    db.commit()
     return {"data": {"accepted": accepted}, "requestId": request.state.request_id}

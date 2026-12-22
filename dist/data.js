@@ -1,24 +1,38 @@
-/** @typedef {import('./contracts').Lead} Lead */
+// Empty workspace state. Customer data is loaded only from authenticated APIs.
 export const seed = {
- company:'Aster Living', assistantActive:true, assistantDraft:'Welcome to Aster Living! Your next chapter starts with the right home. What kind of home are you looking for?', assistantLive:'Welcome to Aster Living! Your next chapter starts with the right home. What kind of home are you looking for?',
- leads:[
- {id:1,name:'Ananya Shah',phone:'+91 98••• ••421',initials:'AS',project:'Aster Heights',budget:'₹1.5–2 Cr',source:'Meta Ads',status:'Needs Follow-up',rep:'Priya Mehta',activity:'4 min ago',location:'Powai',bhk:'2 BHK',purpose:'Own home',timeline:'Within 3 months',unread:2},
- {id:2,name:'Rohan Desai',phone:'+91 98••• ••816',initials:'RD',project:'The Grove',budget:'₹2–2.5 Cr',source:'Website',status:'Qualified',rep:'Arjun Nair',activity:'12 min ago',location:'Thane',bhk:'3 BHK',purpose:'Own home',timeline:'Within 6 months',unread:1},
- {id:3,name:'Meera Iyer',phone:'+91 97••• ••205',initials:'MI',project:'Aster Heights',budget:'₹1.5–2 Cr',source:'WhatsApp',status:'Site Visit Scheduled',rep:'Priya Mehta',activity:'28 min ago',location:'Powai',bhk:'2 BHK',purpose:'Investment',timeline:'Within 3 months',unread:0},
- {id:4,name:'Kabir Sethi',phone:'+91 99••• ••392',initials:'KS',project:'Bayview Residences',budget:'₹3–4 Cr',source:'Google Forms',status:'New',rep:'Unassigned',activity:'35 min ago',location:'Worli',bhk:'3 BHK',purpose:'Own home',timeline:'Exploring',unread:0},
- {id:5,name:'Nisha Patel',phone:'+91 98••• ••650',initials:'NP',project:'The Grove',budget:'₹1–1.5 Cr',source:'Meta Ads',status:'Being Qualified',rep:'Arjun Nair',activity:'48 min ago',location:'Thane',bhk:'2 BHK',purpose:'Own home',timeline:'Within 6 months',unread:0},
- {id:6,name:'Vikram Rao',phone:'+91 98••• ••731',initials:'VR',project:'Aster Heights',budget:'₹1.5–2 Cr',source:'Website',status:'Qualified',rep:'Priya Mehta',activity:'1 hr ago',location:'Powai',bhk:'2 BHK',purpose:'Investment',timeline:'Within 3 months',unread:0},
- {id:7,name:'Sana Khan',phone:'+91 97••• ••981',initials:'SK',project:'Bayview Residences',budget:'₹3–4 Cr',source:'WhatsApp',status:'Needs Follow-up',rep:'Arjun Nair',activity:'2 hrs ago',location:'Worli',bhk:'3 BHK',purpose:'Own home',timeline:'Within 6 months',unread:0},
- {id:8,name:'Aditya Joshi',phone:'+91 99••• ••624',initials:'AJ',project:'The Grove',budget:'₹1–1.5 Cr',source:'Meta Ads',status:'Site Visit Requested',rep:'Priya Mehta',activity:'3 hrs ago',location:'Thane',bhk:'2 BHK',purpose:'Own home',timeline:'Exploring',unread:0}],
- properties:[{id:1,name:'Aster Heights',location:'Powai, Mumbai',config:'2 & 3 BHK',price:'₹1.75 Cr',area:'780–1,240 sq ft',status:'Published',image:'property-1.jpg',available:18,leads:86,tag:'URBAN LIVING',possession:'December 2027'},{id:2,name:'The Grove',location:'Thane West, Mumbai',config:'1, 2 & 3 BHK',price:'₹98 L',area:'485–1,160 sq ft',status:'Published',image:'property-2.jpg',available:32,leads:104,tag:'ROOM TO GROW',possession:'June 2028'},{id:3,name:'Bayview Residences',location:'Worli, Mumbai',config:'3 & 4 BHK',price:'₹3.25 Cr',area:'1,450–2,100 sq ft',status:'Awaiting Approval',image:'property-3.jpg',available:8,leads:58,tag:'A DIFFERENT PERSPECTIVE',possession:'March 2028'}],
- documents:[{id:1,name:'Aster Heights · Price list.pdf',project:'Aster Heights',type:'PDF',date:'21 Oct 2026',by:'Kavya Rao',status:'Ready for Review',version:'v3',size:'2.4 MB'},{id:2,name:'The Grove · Brochure.pdf',project:'The Grove',type:'PDF',date:'20 Oct 2026',by:'Kavya Rao',status:'Published',version:'v2',size:'8.1 MB'},{id:3,name:'Bayview · Availability.xlsx',project:'Bayview Residences',type:'Excel',date:'21 Oct 2026',by:'Priya Mehta',status:'Ready for Review',version:'v1',size:'148 KB'},{id:4,name:'Aster Heights · Floor plans.pdf',project:'Aster Heights',type:'PDF',date:'18 Oct 2026',by:'Kavya Rao',status:'Published',version:'v1',size:'4.6 MB'}],
- visits:[{id:1,lead:3,name:'Meera Iyer',project:'Aster Heights',date:'2026-10-21',time:'11:00',rep:'Priya Mehta',status:'Confirmed'},{id:2,lead:2,name:'Rohan Desai',project:'The Grove',date:'2026-10-21',time:'14:30',rep:'Arjun Nair',status:'Confirmed'},{id:3,lead:8,name:'Aditya Joshi',project:'The Grove',date:'2026-10-22',time:'10:30',rep:'Priya Mehta',status:'Pending confirmation'},{id:4,lead:6,name:'Vikram Rao',project:'Aster Heights',date:'2026-10-23',time:'16:00',rep:'Priya Mehta',status:'Confirmed'}],
- followups:[{id:1,name:'Ananya Shah',project:'Aster Heights',template:'Still looking for your perfect home?',when:'Today, 4:00 PM',status:'Scheduled',consent:true},{id:2,name:'Meera Iyer',project:'Aster Heights',template:'Your visit is coming up',when:'Today, 10:00 AM',status:'Completed',consent:true},{id:3,name:'Rohan Desai',project:'The Grove',template:'A little more about The Grove',when:'Tomorrow, 11:00 AM',status:'Scheduled',consent:true},{id:4,name:'Sana Khan',project:'Bayview Residences',template:'How can we help you next?',when:'Not scheduled',status:'Blocked · opted out',consent:false}],
- team:[{name:'Kavya Rao',initials:'KR',email:'kavya@example.com',role:'Developer Administrator',leads:0,status:'Active'},{name:'Priya Mehta',initials:'PM',email:'priya@example.com',role:'Sales Manager',leads:4,status:'Active'},{name:'Arjun Nair',initials:'AN',email:'arjun@example.com',role:'Sales Representative',leads:3,status:'Active'},{name:'Devika Kulkarni',initials:'DK',email:'devika@example.com',role:'Authorized Approver',leads:0,status:'Active'}],
- media:[{id:1,name:'Aster · Exterior',project:'Aster Heights',type:'Photos',image:'property-1.jpg',status:'Approved'},{id:2,name:'The Grove · Living room',project:'The Grove',type:'Photos',image:'property-2.jpg',status:'Approved'},{id:3,name:'Bayview · Show apartment',project:'Bayview Residences',type:'Photos',image:'property-3.jpg',status:'Awaiting Approval'},{id:4,name:'Aster · 2 BHK floor plan',project:'Aster Heights',type:'Floor plans',image:'',status:'Approved'}],
- chats:{},handled:{},unreadNotifications:true, settings:{email:'operations@example.com',hours:'9:00 AM – 6:00 PM',retention:'90 days'},
- review:{price:'₹1.82 Cr',area:'780 sq ft',possession:'December 2027',availability:'18 homes',checked:false,published:false},
- reports:{enquiries:248,qualified:142,visits:38,completed:29,handoffs:24,response:'8s',trend:[22,31,27,40,34,51,43],previous:[17,24,20,33,26,41,35]}
+  "company": "",
+  "assistantActive": false,
+  "assistantDraft": "",
+  "assistantLive": "",
+  "leads": [],
+  "properties": [],
+  "documents": [],
+  "visits": [],
+  "followups": [],
+  "team": [],
+  "media": [],
+  "chats": {},
+  "handled": {},
+  "unreadNotifications": false,
+  "settings": {
+    "email": "",
+    "hours": "",
+    "retention": "30 days"
+  },
+  "review": {
+    "checked": false,
+    "published": false
+  },
+  "reports": {
+    "enquiries": 0,
+    "qualified": 0,
+    "visits": 0,
+    "completed": 0,
+    "handoffs": 0,
+    "response": "Unavailable",
+    "trend": [],
+    "previous": []
+  }
 };
-export const statusOptions=['New','Being Qualified','Qualified','Site Visit Requested','Site Visit Scheduled','Needs Follow-up','Closed'];
-export const roles=['Developer Administrator','Property Manager','Authorized Approver','Sales Manager','Sales Representative'];
+export const statusOptions = ["New","Being Qualified","Qualified","Site Visit Requested","Site Visit Scheduled","Needs Follow-up","Closed"];
+export const roles = ["Developer Administrator","Property Manager","Authorized Approver","Sales Manager","Sales Representative"];

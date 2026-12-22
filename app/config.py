@@ -10,6 +10,10 @@ class Settings(BaseSettings):
         env_file=".env", env_prefix="APP_", extra="ignore", case_sensitive=False
     )
 
+    ai_enabled: bool = False
+    ai_api_key: str | None = None
+    ai_model: str = "gpt-4.1-mini"
+
     environment: Literal["local", "test", "provider_sandbox", "production"] = "local"
     database_url: str = "postgresql+psycopg://breakpoint:breakpoint@localhost:55432/breakpoint"
     tenant_slug: str = Field(default="aster-living", pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")

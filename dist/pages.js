@@ -26,65 +26,9 @@ const leadRows = (ls) =>
     )
     .join("");
 export function home(s) {
-  return (
-    head(
-      "A little clarity for your day.",
-      "Your enquiries, your team, your next opportunities.",
-      dateButton(),
-    ) +
-    `<section class="welcome"><div class="welcome-copy"><div class="eyebrow">YOUR PROPERTY WORKSPACE</div><h2>Good morning, Kavya.</h2><p>Your assistant has been keeping the conversation going.<br>Here’s where your personal touch can make a difference.</p>${btn("See what needs attention", "nav:leads", "", "arrow")}</div>${architecture()}</section><div class="metrics">${metric("New enquiries", "24", "<b>↑ 12%</b> vs. last week", "users")}${metric("Qualified leads", "18", "<b>↑ 8%</b> vs. last week", "check")}${metric("Upcoming visits", s.visits.filter((v) => v.status !== "Cancelled" && v.status !== "Completed").length, "Across your 3 properties", "calendar")}${metric("Needs your attention", s.leads.filter((l) => l.status === "Needs Follow-up").length, "A conversation worth continuing", "chat", true)}</div><div class="grid-2">${panel(
-      "A little attention goes a long way",
-      "Customers who would love to hear from your team.",
-      s.leads
-        .filter(
-          (l) =>
-            l.status === "Needs Follow-up" ||
-            l.status === "Site Visit Requested",
-        )
-        .map(
-          (l) =>
-            `<div class="attention-row">${avatar(l.name)}<div class="text"><b>${esc(l.name)}</b><small>${l.status === "Site Visit Requested" ? "Would like to visit The Grove" : "Asked to speak with your sales team"}</small></div>${btn("Open chat", "chat:" + l.id, "link", "arrow")}</div>`,
-        )
-        .join(""),
-      `<span class="count-label">3</span>`,
-    )}${panel(
-      "Coming up next",
-      "Site visits · All times IST",
-      s.visits
-        .slice(0, 3)
-        .map(
-          (v) =>
-            `<div class="attention-row"><div class="date-box">${v.date.slice(-2)}<small>OCT</small></div><div class="text"><b>${v.name}</b><small>${v.project} · ${formatTime(v.time)}</small></div>${badge(v.status === "Confirmed" ? "Confirmed" : "Pending")}</div>`,
-        )
-        .join(""),
-      btn("View all", "nav:visits", "link", "arrow"),
-    )}</div><div class="grid-2 mt">${panel(
-      "Conversations in motion",
-      "A quick look at the latest enquiries.",
-      `<div class="table-wrap"><table><tbody>${s.leads
-        .slice(0, 3)
-        .map(
-          (l) =>
-            `<tr><td>${person(l)}</td><td>${esc(l.project)}</td><td>${badge(l.status === "Needs Follow-up" ? "Needs you" : "Assistant")}</td><td>${btn("View", "chat:" + l.id, "link")}</td></tr>`,
-        )
-        .join("")}</tbody></table></div>`,
-      btn("Open inbox", "nav:inbox", "link", "arrow"),
-    )}${panel(
-      "Where enquiries begin",
-      "Your lead sources this week.",
-      `<div class="panel-body">${[
-        ["Meta Ads", 46],
-        ["Website", 28],
-        ["WhatsApp", 18],
-        ["Google Forms", 8],
-      ]
-        .map(
-          ([n, v]) =>
-            `<div class="bar-row"><span>${n}</span><div class="bar-track"><span style="width:${v * 1.8}%"></span></div><span>${v}%</span></div>`,
-        )
-        .join("")}</div>`,
-    )}</div><div class="assistant-strip">${icon("shield")}<div><b>${s.assistantActive ? "Your WhatsApp assistant is active." : "Your WhatsApp assistant is paused."}</b> ${s.assistantActive ? "Ready to help, even after your team heads home." : "New conversations need your sales team."}</div>${btn("Manage assistant", "nav:assistant", "link", "arrow")}</div>`
-  );
+  return head("Property workspace", "Current enquiries and advisor activity.") +
+    `<div class="metrics">${metric("Enquiries", String(s.leads.length), "", "users")}${metric("Qualified", String(s.reports.qualified || 0), "", "users")}${metric("Visits", String(s.visits.length), "", "calendar")}</div>` +
+    panel("Enquiries", "", s.leads.length ? `<div class="table-wrap"><table><tbody>${leadRows(s.leads)}</tbody></table></div>` : empty("No enquiries yet", "New customer enquiries will appear here."));
 }
 export function leads(s, v) {
   let ls = s.leads.filter(
@@ -110,6 +54,7 @@ export function leads(s, v) {
   );
 }
 export function inbox(s, v) {
+  if (!s.leads.length) return empty("No conversations yet", "New customer messages will appear here.");
   const l = s.leads.find((l) => l.id === v.chatId) || s.leads[0],
     owned = s.handled[l.id];
   return (
@@ -126,13 +71,13 @@ export function inbox(s, v) {
       )
       .join(
         "",
-      )}</aside><section class="chat-main"><div class="chat-head">${avatar(l.name)}<div><b>${esc(l.name)}</b><small>${esc(l.phone)} · ${esc(l.project)}</small></div>${badge(owned ? "With your team" : "Assistant")}</div><div class="messages">${
+      )}</aside><section class="chat-main"><div class="chat-head">${avatar(l.name)}<div><b>${esc(l.name)}</b><small>${esc(l.phone)} · ${esc(l.project)}</small></div>${badge(owned ? "With your team" : l.ownershipState === "HUMAN_PENDING" ? "Awaiting advisor" : "Assistant")}</div><div class="messages">${
       s.runtimeMode === "api"
         ? (s.chats[l.id] || []).length
           ? (s.chats[l.id] || []).map((m) => `<div class="bubble ${m.by === "Customer" ? "" : "out"}">${m.by !== "Customer" ? `<span class="by">${esc(m.by)}</span>` : ""}${esc(m.text)}<small>${m.at}</small></div>`).join("")
           : `<p style="font-size:12px;color:#8595a2;text-align:center;margin:30px 0">No messages yet in this conversation.</p>`
         : `<div class="chat-date">TODAY · 21 OCTOBER</div><div class="bubble">Hi! I’m interested in a ${esc(l.bhk)} at ${esc(l.project)}. Could you share some details?<small>10:12 AM</small></div><div class="bubble out"><span class="by">${icon("assistant").replace('class="icon"', 'class="icon" style="width:10px;height:10px;vertical-align:middle"')} WhatsApp Assistant</span>Of course! ${esc(l.project)} has thoughtfully designed homes in ${esc(l.location)}. May I know your preferred budget?<small>10:12 AM · ✓✓</small></div><div class="bubble">Around ${esc(l.budget)}. We’re looking to buy ${l.timeline === "Exploring" ? "after exploring a few options" : l.timeline.toLowerCase()}.<small>10:14 AM</small></div><div class="bubble out"><span class="by">WhatsApp Assistant</span>That helps! Here’s a home you might like.<div class="chat-card"><img src="${s.properties.find((p) => p.name === l.project)?.image || "property-1.jpg"}" alt="Illustrative ${esc(l.project)} property"><div><strong>${esc(l.project)} · ${esc(l.bhk)}</strong><br>${esc(l.location)} · Brochure available</div></div><small>10:14 AM · ✓✓</small></div><div class="bubble">Could someone from your team help me with pricing and a site visit?<small>10:16 AM</small></div>${(s.chats[l.id] || []).map((m) => `<div class="bubble out"><span class="by">${esc(m.by)} · demo reply</span>${esc(m.text)}<small>${m.at} · Saved in demo</small></div>`).join("")}`
-    }</div><div class="takeover">${icon(owned ? "users" : "assistant")}<span>${owned ? "You are handling this conversation." : "The assistant is handling this conversation."}</span>${btn(owned ? "Return to assistant" : "Take over conversation", owned ? "return-chat" : "takeover", owned ? "small" : "small primary")}</div><form class="composer" id="message-form"><input id="message" aria-label="Your reply" placeholder="${owned ? "Write your reply…" : "Take over to write a reply…"}" ${owned ? "" : "disabled"} autocomplete="off"><button class="btn primary" aria-label="Send reply" ${owned ? "" : "disabled"}>${icon("send")}</button></form></section><aside class="customer-side">${avatar(l.name)}<h3>${esc(l.name)}</h3><p>${esc(l.phone)}</p><div class="detail-pair"><small>STATUS</small>${badge(l.status)}</div><div class="detail-pair"><small>INTERESTED IN</small>${esc(l.project)} · ${esc(l.bhk)}</div><div class="detail-pair"><small>BUDGET</small>${esc(l.budget)}</div><div class="detail-pair"><small>BUYING TIMELINE</small>${esc(l.timeline)}</div><div class="detail-pair"><small>ASSIGNED TO</small>${esc(l.rep)}</div>${btn("Request a site visit", "schedule:" + l.id, "", "calendar")}${btn("View customer", "lead:" + l.id, "link", "arrow")}${s.runtimeMode === "api" ? "" : '<p class="mt">Demo conversation · No WhatsApp messages are sent.</p>'}</aside></div>`
+    }</div><div class="takeover">${icon(owned ? "users" : "assistant")}<span>${owned ? "You are handling this conversation." : l.ownershipState === "HUMAN_PENDING" ? "Waiting for an advisor. The assistant is paused." : "The assistant is handling this conversation."}</span>${btn(owned ? "Return to assistant" : "Take over conversation", owned ? "return-chat" : "takeover", owned ? "small" : "small primary")}</div><form class="composer" id="message-form"><input id="message" aria-label="Your reply" placeholder="${owned ? "Write your reply…" : "Take over to write a reply…"}" ${owned ? "" : "disabled"} autocomplete="off"><button class="btn primary" aria-label="Send reply" ${owned ? "" : "disabled"}>${icon("send")}</button></form></section><aside class="customer-side">${avatar(l.name)}<h3>${esc(l.name)}</h3><p>${esc(l.phone)}</p><div class="detail-pair"><small>STATUS</small>${badge(l.status)}</div><div class="detail-pair"><small>INTERESTED IN</small>${esc(l.project)} · ${esc(l.bhk)}</div><div class="detail-pair"><small>BUDGET</small>${esc(l.budget)}</div><div class="detail-pair"><small>BUYING TIMELINE</small>${esc(l.timeline)}</div><div class="detail-pair"><small>ASSIGNED TO</small>${esc(l.rep)}</div>${btn("Request a site visit", "schedule:" + l.id, "", "calendar")}${btn("View customer", "lead:" + l.id, "link", "arrow")}${s.runtimeMode === "api" ? "" : '<p class="mt">Demo conversation · No WhatsApp messages are sent.</p>'}</aside></div>`
   );
 }
 export const formatTime = (t) => {
@@ -140,7 +85,9 @@ export const formatTime = (t) => {
   return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
 };
 export function visits(s, v) {
-  return (
+  const requests = (s.visitRequests || []).filter(r => r.status === "REQUESTED");
+  const requestPanel = `<section class="panel"><div class="panel-head"><h2>Visit requests awaiting an advisor</h2></div><div class="panel-body">${requests.length ? requests.map(r => `<article><p>${esc(r.note)}</p>${btn("Review and confirm", "review-request:" + r.id, "small")}</article>`).join("") : "No pending visit requests."}</div></section>`;
+  return (requestPanel +
     head(
       "Make room for a visit.",
       "Turn a promising conversation into a place they can picture calling home.",
@@ -341,49 +288,8 @@ export function followups(s, v) {
       )}</div><div class="filterbar">${select("Follow-up status", ["All follow-ups", "Scheduled", "Completed", "Paused", "Blocked · opted out"], "follow-status", v.followStatus)}<small class="muted">One message per customer per day · approved templates</small></div><section class="panel"><div class="table-wrap"><table><thead><tr><th>Customer</th><th>Message</th><th>Scheduled for</th><th>Status</th><th></th></tr></thead><tbody>${fs.map((f) => `<tr><td><div class="person">${avatar(f.name)}<span><b>${esc(f.name)}</b><small>${esc(f.project)}</small></span></div></td><td>${esc(f.template)}</td><td>${esc(f.when)}</td><td>${badge(f.status)}</td><td>${f.status === "Scheduled" || f.status === "Paused" ? btn(f.status === "Paused" ? "Resume" : "Pause", "followup:" + f.id, "small", f.status === "Paused" ? "play" : "pause") : btn("Details", "follow-detail:" + f.id, "link")}</td></tr>`).join("") || '<tr><td colspan="5">No follow-ups in this view.</td></tr>'}</tbody></table></div></section><div class="info-banner mt">${icon("shield")}Customers who opt out are automatically excluded. Outside the reply window, only approved templates can be used.</div>`
   );
 }
-export function reports(s, v) {
-  const r = s.reports,
-    monthly = v.reportPeriod !== "This week",
-    factor = monthly ? 1 : 0.25;
-  const total = Math.round(r.enquiries * factor),
-    qualified = Math.round(r.qualified * factor),
-    visits = Math.round(r.visits * factor);
-  return (
-    head(
-      "From interest to intent.",
-      "Understand what’s working, and where your next opportunity might be.",
-      btn("Export report", "export-report", "", "download"),
-    ) +
-    `<div class="filterbar">${select("Report period", ["This month", "This week"], "report-period", v.reportPeriod)}<span style="font-size:11px;color:#8595a2">${monthly ? "1–21 October 2026" : "15–21 October 2026"} · Illustrative demo reporting</span></div><div class="metrics">${metric("Total enquiries", total, "Across all 3 properties", "users")}${metric("Qualified leads", qualified, "<b>57%</b> of total enquiries", "check")}${metric("Visits scheduled", visits, "<b>27%</b> of qualified leads", "calendar")}${metric("First response", "8s", "Average assistant response", "clock")}</div><div class="grid-2">${panel("A steady flow of interest", "Enquiries over the selected period.", `<div class="panel-body"><div class="legend"><span><i></i>Current period</span><span><i style="background:#dce4eb"></i>Previous period</span></div><svg class="chart" viewBox="0 0 520 195" role="img" aria-label="Enquiries trend rises from 22 to 43, peaking at 51"><path d="M35 15h465M35 65h465M35 115h465M35 165h465" stroke="#edf1f4"/><path d="M35 136 110 118 185 128 260 87 335 110 410 64 485 81" fill="none" stroke="#d8e1e8" stroke-width="2" stroke-dasharray="4 4"/><path d="M35 124 110 96 185 109 260 69 335 87 410 35 485 60L485 165H35Z" fill="#edf5fa"/><path d="M35 124 110 96 185 109 260 69 335 87 410 35 485 60" fill="none" stroke="#82adca" stroke-width="2.5"/>${[35, 110, 185, 260, 335, 410, 485].map((x, i) => `<circle cx="${x}" cy="${[124, 96, 109, 69, 87, 35, 60][i]}" r="3.5" fill="#fff" stroke="#82adca" stroke-width="2"/><text x="${x}" y="190" text-anchor="middle">${monthly ? ["1 Oct", "4 Oct", "7 Oct", "10 Oct", "13 Oct", "16 Oct", "21 Oct"][i] : ["Thu", "Fri", "Sat", "Sun", "Mon", "Tue", "Wed"][i]}</text>`).join("")}<text x="3" y="168">0</text><text x="3" y="118">${monthly ? 20 : 5}</text><text x="3" y="68">${monthly ? 40 : 10}</text><text x="3" y="18">${monthly ? 60 : 15}</text></svg></div>`)}${panel(
-      "The path to a site visit",
-      "Where customers are in their journey.",
-      `<div class="panel-body">${[
-        ["Enquired", total, 100],
-        ["Qualified", qualified, 57],
-        ["Scheduled a visit", visits, 15],
-        ["Completed a visit", Math.round(29 * factor), 12],
-      ]
-        .map(
-          ([label, n, w], i) =>
-            `<div class="bar-row" style="grid-template-columns:115px 1fr 28px;margin:24px 0"><span>${label}</span><div class="bar-track" style="height:20px;border-radius:3px"><span style="width:${w}%;min-width:15px;border-radius:3px;background:${["#557e9c", "#82a6c1", "#a7c3d8", "#c5d9e7"][i]}"></span></div><b>${n}</b></div>`,
-        )
-        .join("")}</div>`,
-    )}</div><div class="grid-even mt">${panel("Homes getting the most attention", "Enquiries by property.", `<div class="panel-body">${s.properties.map((p) => `<div class="bar-row" style="grid-template-columns:130px 1fr 28px"><span>${esc(p.name)}</span><div class="bar-track"><span style="width:${p.leads / 1.1}%"></span></div><b>${Math.round(p.leads * factor)}</b></div>`).join("")}</div>`)}${panel(
-      "Where your customers find you",
-      "Enquiries by source.",
-      `<div class="panel-body">${[
-        ["Meta Ads", 114],
-        ["Website", 70],
-        ["WhatsApp", 44],
-        ["Google Forms", 20],
-      ]
-        .map(
-          ([l, n]) =>
-            `<div class="bar-row"><span>${l}</span><div class="bar-track"><span style="width:${n / 1.3}%"></span></div><b>${Math.round(n * factor)}</b></div>`,
-        )
-        .join("")}</div>`,
-    )}</div>`
-  );
+export function reports(s) {
+  return head("Reports", "Current workspace totals.") + `<div class="metrics">${metric("Enquiries", String(s.leads.length), "", "users")}${metric("Qualified", String(s.reports.qualified || 0), "", "users")}${metric("Visits", String(s.visits.length), "", "calendar")}</div>` + empty("Historical reporting unavailable", "Historical trends are not collected yet.");
 }
 export function workspace(s, v) {
   return (
